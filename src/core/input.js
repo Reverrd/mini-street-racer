@@ -1,8 +1,8 @@
 // Keyboard and touch, merged into one analogue state for the race.
 const KEYS = {
   ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right',
-  ArrowUp: 'gas', KeyW: 'gas', ArrowDown: 'brake', KeyS: 'brake', Space: 'brake',
-  ShiftLeft: 'boost', ShiftRight: 'boost', KeyE: 'boost',
+  ArrowUp: 'gas', KeyW: 'gas', ArrowDown: 'brake', KeyS: 'brake',
+  Space: 'boost', ShiftLeft: 'boost', ShiftRight: 'boost', KeyE: 'boost',
 };
 
 export class Input {

@@ -18,11 +18,11 @@ npm test         # headless race simulations: track sanity, difficulty, save rep
 |---|---|---|
 | Steer | A/D or left/right | Slide on the left pad; further out turns harder |
 | Gas | W or up | Gas |
-| Brake, reverse | S, down or Space | Brake |
-| Boost | Shift or E | Boost |
+| Brake, reverse | S or down | Brake |
+| Boost | Space, Shift or E | Boost |
 | Pause / back on track | Esc or P / R | Pause button |
 
-Brake while turning to start a drift, then hold the turn on the gas. Drifting fills the boost tank.
+Brake while turning to start a drift, then hold the turn on the gas. Boost refills slowly as you drive, and much faster while drifting.
 
 ## How it fits together
 

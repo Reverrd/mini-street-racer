@@ -22,7 +22,7 @@ const ui = $('#ui'), wipe = $('#wipe');
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
-const TIPS = ['Brake while turning to start a drift.', 'Drifting fills your boost.', 'Save boost for the long straights.', 'The inside line is shorter. Clip the kerb.', 'A long slide beats three short ones.'];
+const TIPS = ['Brake while turning to start a drift.', 'Boost refills as you drive. Drifting fills it faster.', 'Save boost for the long straights.', 'The inside line is shorter. Clip the kerb.', 'A long slide beats three short ones.'];
 const BACK = { story: 'menu', quick: 'menu', garage: 'menu', settings: 'menu', tracks: 'quick', pick: 'quick', brief: 'story', welcome: 'menu', app: 'menu', taught: 'menu' };
 
 let renderer, studio, hud, input;
@@ -170,6 +170,7 @@ function handleEvents() {
       case 'go': hud.shout('Go'); audio.go(); break;
       case 'lap': if (lesson) break; hud.say(e.final ? 'Final lap' : `Lap ${e.lap}`); audio.lap(); break;
       case 'drift': hud.say(`Drift +${e.pts.toLocaleString('en')}`); audio.drift(); break;
+      case 'empty': if (!lesson) hud.say('Boost empty. Slide to refill'); audio.deny(); break;
       case 'wall': audio.hit(e.force); view.wallHit(e.car, e.force); buzz(e.force); break;
       case 'bump': if (race.time - (view.lastBump || -1) > 0.15) { audio.hit(e.force * 0.7); view.kick(e.force * 0.03); } view.lastBump = race.time; break;
       case 'finish': hud.shout('Finish'); input.enabled = false; finishing = 2.8; race.results().won ? audio.win() : audio.lose(); break;

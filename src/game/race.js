@@ -39,7 +39,7 @@ export class Race {
       x: c.x - c.tz * lat, z: c.z + c.tx * lat, y: c.y, h: c.h, grade: c.grade,
       vx: 0, vz: 0, speed: 0, slip: 0, steer: 0, idx: null, s: this.track.wrap(s), lat, latV: 0,
       progress: s, lap: 1, lapStart: 0, bestLap: null, place: slot + 1, finish: null,
-      boost: 0.35, boosting: false, drifting: false, driftRun: 0, driftScore: 0, braking: false,
+      boost: 0.6, boosting: false, spent: false, drifting: false, driftRun: 0, driftScore: 0, braking: false,
       offroad: false, wrongWay: 0, bump: 0, lane: lat, seed: (slot * 0.37 + 0.2) % 1,
     };
   }
@@ -86,8 +86,13 @@ export class Race {
     }
 
     // Boost
-    c.boosting = !!input.boost && c.boost > 0 && vf > 4 && (c.boosting || c.boost > 0.08);
-    if (c.boosting) c.boost = Math.max(0, c.boost - dt * 0.36);
+    // A full tank lasts about 3.5 s. It trickles back as you drive, and slides fill it much faster.
+    // `spent`: ran dry, so wait for a fresh press instead of stuttering on every drop
+    if (!input.boost) c.spent = false;
+    else if (!c.spent && !c.boosting && c.boost < 0.12) { c.spent = true; if (c.isPlayer) this.emit('empty', {}); }
+    c.boosting = !!input.boost && !c.spent && c.boost > 0 && vf > 4;
+    if (c.boosting) { c.boost = Math.max(0, c.boost - dt * 0.28); if (!c.boost) c.spent = true; }
+    else if (v > 8) c.boost = Math.min(1, c.boost + dt * 0.045);
     const top = sp.top * (c.boosting ? 1.2 : 1);
 
     // Longitudinal

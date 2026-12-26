@@ -104,7 +104,7 @@ export const taught = () => `<section class="over"><div class="sheet"><h1>You’
 
 export const pause = (lesson) => `<section class="over"><div class="sheet"><h1>Paused</h1>
   <button class="btn main wide" data-act="resume">Resume</button><button class="btn wide" data-act="restart">Restart ${lesson ? 'lesson' : 'race'}</button><button class="btn wide" data-act="quit">${lesson ? 'Leave lesson' : 'Quit to menu'}</button>
-  <p class="keys">Arrows or WASD to drive, Space to brake, Shift to boost, R to get back on track</p></div></section>`;
+  <p class="keys">Arrows or WASD to drive, Down or S to brake, Space to boost, R to get back on track</p></div></section>`;
 
 export const rotate = () => `<section class="over rotate"><div>${ICON.phone}<h1>Turn your phone sideways</h1><p>Racing needs the wide view.</p><button class="btn quiet" data-act="upright">Play upright anyway</button></div></section>`;
 

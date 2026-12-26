@@ -13,12 +13,12 @@ export async function controls() {
   run(4); key('keydown', 'KeyW'); run(4);
   const p = g().race.player;
   a.kmh = Math.round(p.speed * 3.6);
-  key('keydown', 'ShiftLeft'); run(0.6); a.boosting = p.boosting; key('keyup', 'ShiftLeft');
+  key('keydown', 'Space'); run(0.6); a.boosting = p.boosting; key('keyup', 'Space');
   const h = p.h; key('keydown', 'ArrowRight'); run(0.25); a.rightTurnsRight = Math.sin(h - p.h) > 0;
-  key('keydown', 'Space'); run(0.3); key('keyup', 'Space'); a.drifting = p.drifting; run(0.35); a.slip = +p.slip.toFixed(2); a.driftRun = Math.round(p.driftRun);
+  key('keydown', 'ArrowDown'); run(0.3); key('keyup', 'ArrowDown'); a.drifting = p.drifting; run(0.35); a.slip = +p.slip.toFixed(2); a.driftRun = Math.round(p.driftRun);
   return a;
 }
-export function release() { for (const c of ['KeyW', 'ArrowRight', 'ArrowLeft', 'Space', 'ShiftLeft']) key('keyup', c); }
+export function release() { for (const c of ['KeyW', 'ArrowRight', 'ArrowLeft', 'ArrowDown', 'Space']) key('keyup', c); }
 
 // Let the bot finish the race; returns time per simulated + rendered frame.
 export async function finish(skill = 1) {
