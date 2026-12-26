@@ -17,6 +17,7 @@ export class Input {
     addEventListener('keydown', (e) => {
       if (!this.enabled) return;
       const k = KEYS[e.code];
+      if (k === 'left' || k === 'right') { if (!e.repeat) this.lastTurn = k; }
       if (k) { this.keys[k] = true; e.preventDefault(); if (this.isTouch) this.setTouch(false); }
       if (e.repeat) return;
       if (e.code === 'Escape' || e.code === 'KeyP') { e.preventDefault(); this.onAction('pause'); }
@@ -66,7 +67,9 @@ export class Input {
 
   read(settings) {
     const k = this.keys, t = this.touch;
-    const steer = (k.right ? 1 : 0) - (k.left ? 1 : 0) || t.steer;
+    // With both held, the newest press wins, so a quick change of direction never goes dead
+    const turn = k.left && k.right ? this.lastTurn : k.left ? 'left' : k.right ? 'right' : '';
+    const steer = turn === 'left' ? -1 : turn === 'right' ? 1 : t.steer;
     const brake = k.brake || t.brake ? 1 : 0;
     const auto = this.isTouch && settings.autoGas && !t.brake;
     return {

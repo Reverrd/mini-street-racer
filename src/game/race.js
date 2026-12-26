@@ -67,7 +67,7 @@ export class Race {
     const sp = c.spec, tr = this.track;
     c.throttle = input.throttle;
     const target = clamp(input.steer, -1, 1);
-    c.steer += (target - c.steer) * damp(Math.abs(target) < Math.abs(c.steer) ? 14 : 8, dt);
+    c.steer += (target - c.steer) * damp(Math.abs(target) < Math.abs(c.steer) ? 16 : 13, dt);
 
     let sin = Math.sin(c.h), cos = Math.cos(c.h);
     let vf = c.vx * sin + c.vz * cos;
@@ -102,8 +102,8 @@ export class Race {
     vf -= c.grade * 7 * dt;
     if (c.offroad && vf > 22) vf -= (vf - 22) * damp(0.9, dt);
 
-    // Steering
-    const bite = Math.min(1, v / 11) * (1 - 0.42 * Math.min(1, v / 72));
+    // Steering: stays sharp at speed, so corners can be taken without letting go of the gas
+    const bite = Math.min(1, v / 11) * (1 - 0.2 * Math.min(1, v / 72));
     const yaw = c.steer * sp.handling * 1.32 * bite * (c.drifting ? 1.42 : 1) * Math.sign(vf || 1);
     c.h = wrapAngle(c.h - yaw * dt);
     vf -= vf * Math.abs(c.steer) * 0.1 * dt;
