@@ -1,155 +1,363 @@
-// All sound is synthesised with Web Audio: no files to download.
-const NOTE = (n) => 440 * 2 ** ((n - 69) / 12);
+// Plays the files listed in src/data/audioAssets.js. Nothing here may ever stop the game:
+// a missing or broken file is reported once in the console and then stays silent.
+import { AUDIO_ASSETS } from '../data/audioAssets.js';
+import { Gearbox } from './gearbox.js';
 
-class GameAudio {
-  constructor() { this.ctx = null; this.vol = { music: 0.6, sfx: 0.8 }; this.track = null; }
+const { sounds: SOUNDS, folder: FOLDER } = AUDIO_ASSETS;
+const BASE = import.meta.env?.BASE_URL ?? './';
+const FORMATS = ['mp3', 'ogg', 'wav', 'm4a'];
+const BUSES = ['music', 'engine', 'environment', 'effects'];
+const MUSIC = { menu: 'menuMusic', race: 'raceMusic', victory: 'victoryMusic', defeat: 'defeatMusic' };
+const MUSIC_FADE = 0.8, WAIT = 4000, RETRY = 15000, KEEP_MUSIC = 2;
+const GROUPS = {
+  menu: ['click', 'back', 'denied', 'transition', 'menuMusic', 'coin', 'unlockCar'],
+  race: ['engineIdle', 'engineAccel', 'engineRev', 'engineBraking', 'countdown', 'go', 'collision', 'gearShift', 'skid', 'boost', 'wind', 'scrape', 'lap', 'driftBonus', 'denied', 'coin', 'victory', 'defeat'],
+};
+const ENGINE_LOOPS = ['engineIdle', 'engineAccel', 'engineRev', 'engineBraking', 'skid', 'boost', 'wind', 'scrape'];
 
-  // Must be called from a user gesture.
+const clamp = (v, a = 0, b = 1) => (v < a ? a : v > b ? b : v);
+const smooth = (v) => { v = clamp(v); return v * v * (3 - 2 * v); };
+const now = () => performance.now();
+
+export const MENU_MUSIC = 'menu';
+
+export class GameAudio {
+  constructor() {
+    this.ctx = null; this.vol = { music: 0.6, engine: 0.8, environment: 0.8, effects: 0.8, muted: false };
+    this.files = new Map();     // path -> { bytes, sound, failed }
+    this.shots = new Map();     // one-shot name -> { live, last }
+    this.warned = new Set();
+    this.recent = [];           // music files kept decoded, newest last
+    this.tune = null; this.leaving = []; this.want = null; this.wantKind = null; this.amb = null; this.eng = null;
+    this.gearbox = new Gearbox();
+  }
+
+  // ---- starting up ----
+  // Must be called from a user gesture, and may be called on every one.
   unlock() {
     // iOS reports "interrupted" as well as "suspended" after calls or app switches
-    if (this.ctx) { if (this.ctx.state !== 'running' && !this.muted) this.ctx.resume().catch(() => {}); return; }
-    const AC = window.AudioContext || window.webkitAudioContext;
+    if (this.ctx) { if (this.ctx.state !== 'running' && !this.paused) this.resume(); return; }
+    const AC = globalThis.AudioContext || globalThis.webkitAudioContext;
     if (!AC) return;
     // iOS 17+: play like a game or video would, even with the ring/silent switch on silent
     try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch { /* unsupported */ }
     try {
-      const c = (this.ctx = new AC());
-      const comp = c.createDynamicsCompressor();
-      comp.connect(c.destination);
-      this.music = c.createGain(); this.sfx = c.createGain();
-      this.music.connect(comp); this.sfx.connect(comp);
-      const len = c.sampleRate, buf = (this.noise = c.createBuffer(1, len, len)), d = buf.getChannelData(0);
-      for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
-      this.setVolumes(this.vol);
-      this.ctx.resume().catch(() => {});
-      if (this.want) this.playMusic(this.want);
-    } catch { this.ctx = null; }
+      const c = new AC(), lim = c.createDynamicsCompressor(), post = c.createGain();
+      lim.threshold.value = -9; lim.knee.value = 8; lim.ratio.value = 10; lim.attack.value = 0.003; lim.release.value = 0.18;
+      this.master = c.createGain(); this.master.connect(lim); lim.connect(post); post.connect(c.destination);
+      post.gain.value = 0.85;
+      this.bus = {};
+      for (const b of BUSES) { this.bus[b] = c.createGain(); this.bus[b].connect(this.master); }
+      this.ctx = c;
+      this.setVolumes(this.vol, true);
+      if (!this.paused) this.resume();
+      for (const n of GROUPS.menu) if (n !== 'menuMusic') this.load(SOUNDS[n].file);
+      this.startTune();
+      this.startAmbience();
+      if (this.wantEngine) this.startEngine(...this.wantEngine);
+    } catch (e) { this.ctx = null; console.warn('Sound is off: the browser refused to start it.', e); }
   }
 
-  setVolumes(v) {
-    this.vol = { music: v.music, sfx: v.sfx };
+  resume() { try { this.ctx.resume()?.catch?.(() => {}); } catch { /* try again on the next touch */ } }
+
+  // Pause everything (game paused or page hidden). Separate from the player's own mute setting.
+  mute(on) {
+    this.paused = !!on;
     if (!this.ctx) return;
-    this.music.gain.setTargetAtTime(v.music * 0.5, this.ctx.currentTime, 0.05);
-    this.sfx.gain.setTargetAtTime(v.sfx, this.ctx.currentTime, 0.05);
+    if (!on) this.resume(); else try { this.ctx.suspend()?.catch?.(() => {}); } catch { /* nothing to pause */ }
   }
 
-  tone(freq, dur, { type = 'square', gain = 0.12, to = null, at = 0, out = this.sfx } = {}) {
+  // { music, engine, environment, effects, muted }, each 0..1. The older { music, sfx } also works.
+  setVolumes(v = {}, at_once = false) {
+    const pick = (b) => { const x = v[b] ?? (b === 'music' ? undefined : v.sfx) ?? this.vol[b]; return Number.isFinite(+x) ? clamp(+x) : this.vol[b]; };
+    this.vol = { music: pick('music'), engine: pick('engine'), environment: pick('environment'), effects: pick('effects'), muted: !!(v.muted ?? this.vol.muted) };
     if (!this.ctx) return;
-    const c = this.ctx, t = c.currentTime + at, o = c.createOscillator(), g = c.createGain();
-    o.type = type; o.frequency.setValueAtTime(freq, t);
-    if (to) o.frequency.exponentialRampToValueAtTime(to, t + dur);
-    g.gain.setValueAtTime(gain, t); g.gain.exponentialRampToValueAtTime(0.0008, t + dur);
-    o.connect(g).connect(out); o.start(t); o.stop(t + dur + 0.02);
+    const t = this.ctx.currentTime, set = (p, x) => (at_once ? p.setValueAtTime(x, t) : p.setTargetAtTime(x, t, 0.05));
+    for (const b of BUSES) set(this.bus[b].gain, this.vol[b]);
+    set(this.master.gain, this.vol.muted ? 0 : 1);
   }
 
-  burst(dur, { freq = 900, q = 0.8, gain = 0.3, type = 'lowpass', at = 0, out = this.sfx } = {}) {
-    if (!this.ctx) return;
-    const c = this.ctx, t = c.currentTime + at, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
-    s.buffer = this.noise; s.loop = true; f.type = type; f.frequency.value = freq; f.Q.value = q;
-    g.gain.setValueAtTime(gain, t); g.gain.exponentialRampToValueAtTime(0.0008, t + dur);
-    s.connect(f).connect(g).connect(out); s.start(t, Math.random() * 0.8); s.stop(t + dur + 0.02);
+  // ---- files ----
+  // Decoded sound for a path, or null if there is none. Never rejects.
+  load(path) {
+    let f = this.files.get(path);
+    if (f?.failed && now() - f.failed > RETRY) f = null;
+    if (!f) this.files.set(path, (f = {}));
+    if (!this.ctx) return (f.bytes ||= this.fetchBytes(path)).then(() => null);
+    return (f.sound ||= this.decode(path, f));
   }
 
-  click() { this.tone(520, 0.07, { type: 'triangle', gain: 0.16, to: 780 }); }
-  back() { this.tone(520, 0.08, { type: 'triangle', gain: 0.14, to: 340 }); }
-  deny() { this.tone(170, 0.16, { gain: 0.09, to: 120 }); }
-  count() { this.tone(440, 0.22, { gain: 0.14 }); }
-  go() { this.tone(880, 0.55, { gain: 0.16 }); this.tone(1320, 0.5, { gain: 0.06 }); }
-  lap() { [659, 880].forEach((f, i) => this.tone(f, 0.2, { type: 'triangle', gain: 0.2, at: i * 0.09 })); }
-  coin() { [988, 1319].forEach((f, i) => this.tone(f, 0.16, { gain: 0.07, at: i * 0.07 })); }
-  unlockCar() { [523, 659, 784, 1047].forEach((f, i) => this.tone(f, 0.28, { type: 'triangle', gain: 0.2, at: i * 0.09 })); }
-  win() { [523, 659, 784, 1047, 1319].forEach((f, i) => this.tone(f, 0.4, { gain: 0.08, at: i * 0.12 })); }
-  lose() { [392, 330, 262].forEach((f, i) => this.tone(f, 0.4, { type: 'triangle', gain: 0.18, at: i * 0.17 })); }
-  drift() { this.tone(700, 0.13, { type: 'triangle', gain: 0.12, to: 1200 }); }
-  hit(force) {
-    const g = Math.min(0.7, 0.12 + force * 0.035);
-    this.burst(0.28, { freq: 500 + force * 40, gain: g });
-    this.burst(0.09, { freq: 2600, type: 'bandpass', gain: g * 0.6 });
-    this.tone(120, 0.2, { type: 'sine', gain: g, to: 45 });
+  async decode(path, f) {
+    let got = await (f.bytes ||= this.fetchBytes(path)), why = got?.why;
+    while (got?.data) {
+      try {
+        // decodeAudioData empties the bytes it is given, so read the loop marks first
+        const marks = mp3Marks(got.data), buffer = await this.ctx.decodeAudioData(got.data);
+        if (buffer?.length) { f.bytes = null; return { buffer, ...loopPoints(buffer, marks) }; }
+      } catch { /* not a sound this browser can play */ }
+      why = `${got.url} is not a sound file this browser can play`;
+      got = await this.fetchBytes(path, got.next);
+    }
+    f.failed = now(); f.bytes = null;
+    this.warn(path, why);
+    return null;
   }
 
-  // ---- engine, tyres, wind: continuous voices steered every frame ----
-  startEngine(pitch = 1) {
+  // First usable reply among the configured name and the same name in other formats.
+  async fetchBytes(path, from = 0) {
+    const stem = path.replace(/\.[^./]+$/, ''), names = [path, ...FORMATS.map((x) => `${stem}.${x}`).filter((p) => p !== path)];
+    let why = 'the file is missing';
+    for (let i = from; i < names.length; i++) {
+      const url = BASE + FOLDER + names[i];
+      try {
+        const r = await fetch(url, { cache: 'no-cache' });   // always notice a swapped file
+        // Vite answers a missing file with the game's own web page, so a page means "not there"
+        if (!r.ok || (r.headers.get('content-type') || '').includes('text/html')) continue;
+        const data = await r.arrayBuffer();
+        if (data.byteLength) return { data, url: names[i], next: i + 1 };
+        why = `${names[i]} is empty`;
+      } catch { why = 'it could not be downloaded'; }
+    }
+    return { data: null, why };
+  }
+
+  warn(path, why = 'the file is missing') {
+    if (this.warned.has(path)) return;
+    this.warned.add(path);
+    console.warn(`Sound skipped: public/${FOLDER}${path} (${why}). The game carries on without it.`);
+  }
+
+  // audio.preload('race', { track: 'city', kind: 'city' }): resolves when ready, or after 4 s at most. Never rejects.
+  preload(group = 'race', { track, kind } = {}) {
+    const list = (GROUPS[group] || []).map((n) => SOUNDS[n].file);
+    if (group === 'race') {
+      list.unshift(AUDIO_ASSETS.raceMusicByTrack[track] || SOUNDS.raceMusic.file);
+      const kinds = AUDIO_ASSETS.ambience[kind] ? [kind] : Object.keys(AUDIO_ASSETS.ambience);
+      for (const k of kinds) for (const n of AUDIO_ASSETS.ambience[k]) if (SOUNDS[n]) list.push(SOUNDS[n].file);
+    }
+    const all = Promise.all([...new Set(list)].map((p) => this.load(p))).catch(() => {});
+    let timer;
+    return Promise.race([all, new Promise((ok) => { timer = setTimeout(ok, WAIT); })]).then(() => clearTimeout(timer));
+  }
+
+  // ---- one-shots ----
+  play(name, volume = 1, rate = 1) {
+    const s = SOUNDS[name];
+    if (!this.ctx || this.paused || !s) return;
+    let v = this.shots.get(name);
+    if (!v) this.shots.set(name, (v = { live: 0, last: -1 }));
+    const asked = now();
+    if (v.live >= (s.max ?? 4) || (v.last >= 0 && asked - v.last < (s.gap ?? 0.03) * 1000)) return;
+    v.last = asked; v.live++;
+    this.load(s.file).then((snd) => {
+      if (!snd || this.paused || now() - asked > 250) { v.live--; return; }     // too late to make sense
+      const src = this.ctx.createBufferSource(), g = this.ctx.createGain();
+      src.buffer = snd.buffer; src.playbackRate.value = rate; g.gain.value = s.volume * volume;
+      src.connect(g); g.connect(this.bus[s.bus]);
+      src.onended = () => { v.live--; g.disconnect(); };
+      src.start(0, snd.shot);
+    }).catch(() => { v.live = Math.max(0, v.live - 1); });
+  }
+
+  click() { this.play('click'); }
+  back() { this.play('back'); }
+  deny() { this.play('denied'); }
+  transition() { this.play('transition'); }
+  count() { this.play('countdown'); }
+  go() { this.play('go'); }
+  lap() { this.play('lap'); }
+  coin() { this.play('coin'); }
+  unlockCar() { this.play('unlockCar'); }
+  win() { this.play('victory'); }
+  lose() { this.play('defeat'); }
+  drift() { this.play('driftBonus'); }
+  gear(up = true) { this.play('gearShift', up ? 1 : 0.7, (up ? 1 : 0.9) * (0.96 + Math.random() * 0.08)); }
+  hit(force = 5) { this.play('collision', clamp(0.18 + force * 0.055), 1.12 - clamp(force / 40, 0, 0.25) + (Math.random() - 0.5) * 0.12); }
+
+  // ---- loops ----
+  // A repeating sound with its own volume. It starts by itself once its file has arrived.
+  loop(s, out, { volume = 0, fade = 0.05, offset = 0, file = s.file, loops = true, spare = null, onEnd = null } = {}) {
+    const c = this.ctx, gain = c.createGain(), v = { gain, src: null, rate: 1, level: volume, dead: false };
+    gain.gain.value = 0; gain.connect(out);
+    this.load(file).then((snd) => snd || (spare && spare !== file ? this.load(spare) : null)).then((snd) => {
+      if (!snd || v.dead) return;
+      const src = c.createBufferSource(), t = c.currentTime;
+      src.buffer = snd.buffer; src.loop = loops; src.loopStart = snd.start; src.loopEnd = snd.end; src.playbackRate.value = v.rate;
+      src.connect(gain); src.onended = () => { gain.disconnect(); if (!v.dead) onEnd?.(); };
+      src.start(0, snd.start + offset * (snd.end - snd.start));
+      gain.gain.setValueAtTime(0, t); gain.gain.linearRampToValueAtTime(v.level, t + fade);
+      v.src = src; v.from = t + fade;
+    }).catch(() => {});
+    return v;
+  }
+
+  level(v, x, k = 0.05) {
+    if (Math.abs(x - v.level) < 0.002 && (x || !v.level)) return;
+    v.level = x;
+    // Until the file has arrived, or while it fades in, only remember the number
+    if (!v.src) return;
+    const g = v.gain.gain, t = this.ctx.currentTime;
+    if (t < v.from) { const at = g.value; g.cancelScheduledValues(t); g.setValueAtTime(at, t); v.from = 0; }
+    g.setTargetAtTime(x, t, k);
+  }
+
+  speed(v, x) {
+    if (Math.abs(x - v.rate) < 0.001) return;
+    v.rate = x;
+    v.src?.playbackRate.setTargetAtTime(x, this.ctx.currentTime, 0.025);
+  }
+
+  fadeOut(v, sec) {
+    if (v.dead) return;
+    v.dead = true;
+    if (!v.src) { v.gain.disconnect(); return; }
+    const g = v.gain.gain, t = this.ctx.currentTime, at = g.value;
+    g.cancelScheduledValues(t); g.setValueAtTime(at, t); g.linearRampToValueAtTime(0, t + sec);
+    try { v.src.stop(t + sec + 0.03); } catch { /* already over */ }
+  }
+
+  // ---- music ----
+  // null, 'menu', 'race', 'victory', 'defeat', or { id: 'race', track: 'city' }
+  playMusic(x) {
+    let id = typeof x === 'string' ? x : x?.id;
+    if (x && typeof x === 'object' && 'bpm' in x) id = 'race';
+    const s = SOUNDS[MUSIC[id]];
+    this.want = s ? { s, file: (id === 'race' && AUDIO_ASSETS.raceMusicByTrack[x?.track]) || s.file } : null;
+    if (this.ctx) this.startTune(); else if (this.want) this.load(this.want.file);
+  }
+
+  startTune() {
+    const w = this.want, old = this.tune;
+    if (old && w && old.file === w.file && !old.over) return;
+    if (old) { this.fadeOut(old.voice, MUSIC_FADE); this.tune = null; }
+    // Asked for again while its last copy is still fading: cut that copy, so there are never two
+    if (old && !old.over) this.leaving = [...this.leaving.slice(-3), old];
+    if (w) for (const x of this.leaving) if (x.file === w.file) x.voice.gain.disconnect();
+    if (!w) return;
+    const tune = (this.tune = { file: w.file, over: false });
+    tune.voice = this.loop(w.s, this.bus.music, { file: w.file, spare: w.s.file, volume: w.s.volume, fade: old ? MUSIC_FADE : 0.3, loops: w.s.loop, onEnd: () => { tune.over = true; } });
+    // Decoded music is big (tens of MB), so phones only keep the last few pieces
+    this.recent = this.recent.filter((f) => f !== w.file); this.recent.push(w.file);
+    while (this.recent.length > KEEP_MUSIC) this.files.delete(this.recent.shift());
+  }
+
+  // ---- surroundings ----
+  ambience(kind = null) {
+    this.wantKind = AUDIO_ASSETS.ambience[kind] ? kind : null;
+    if (this.ctx) this.startAmbience();
+  }
+
+  startAmbience() {
+    const kind = this.wantKind;
+    if ((this.amb?.kind ?? null) === kind) return;
+    if (this.amb) for (const v of this.amb.voices) this.fadeOut(v, 0.8);
+    this.amb = kind && { kind, voices: AUDIO_ASSETS.ambience[kind].filter((n) => SOUNDS[n]).map((n) => this.loop(SOUNDS[n], this.bus.environment, { volume: SOUNDS[n].volume, fade: 1.2, offset: 0.4 })) };
+  }
+
+  // ---- engine, tyres, rushing air: loops steered every frame ----
+  // kind is the car's type as written in cars.js ("Muscle"), and is optional.
+  startEngine(pitch = 1, kind) {
+    this.wantEngine = [pitch, kind];
     if (!this.ctx || this.eng) return;
-    const c = this.ctx, out = c.createGain(), lp = c.createBiquadFilter();
-    out.gain.value = 0; lp.type = 'lowpass'; lp.Q.value = 2.5;
-    const osc = [['sawtooth', 1, 0.5], ['sawtooth', 1.006, 0.35], ['square', 0.5, 0.4], ['sine', 0.25, 0.5]].map(([type, mul, gain]) => {
-      const o = c.createOscillator(), g = c.createGain();
-      o.type = type; g.gain.value = gain; o.connect(g).connect(lp); o.start();
-      return { o, mul };
-    });
-    lp.connect(out).connect(this.sfx);
-    const loop = (type, freq, q) => {
-      const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
-      s.buffer = this.noise; s.loop = true; f.type = type; f.frequency.value = freq; f.Q.value = q; g.gain.value = 0;
-      s.connect(f).connect(g).connect(this.sfx); s.start();
-      return { s, f, g };
-    };
-    this.eng = { out, lp, osc, pitch, gear: 0, tyre: loop('bandpass', 1500, 5), wind: loop('lowpass', 500, 0.5), jet: loop('bandpass', 700, 0.8) };
+    const c = this.ctx, tone = c.createBiquadFilter(), v = {};
+    tone.type = 'lowpass'; tone.frequency.value = 2500; tone.Q.value = 0.5; tone.connect(this.bus.engine);
+    for (const n of ENGINE_LOOPS) v[n] = this.loop(SOUNDS[n], n.startsWith('engine') ? tone : this.bus[SOUNDS[n].bus]);
+    this.gearbox.reset();
+    this.eng = { v, tone, bright: 2500, pitch: pitch * (AUDIO_ASSETS.enginePitch[kind] ?? 1), load: 0, gear: 0, cut: 0, last: c.currentTime };
   }
 
-  engine(c) {
+  // car: the player's car. box: { gear, rpm } from a Gearbox; without it the manager keeps its own.
+  engine(car, box) {
     const e = this.eng;
-    if (!e) return;
-    const t = this.ctx.currentTime, set = (p, v, k = 0.04) => p.setTargetAtTime(v, t, k);
-    const x = Math.min(1.15, Math.abs(c.speed) / c.spec.top), gears = 5;
-    // Hysteresis stops the gearbox hunting around a shift point
-    const g = Math.min(gears - 1, Math.floor(x * gears + (x * gears < e.gear ? 0.15 : 0)));
-    if (g !== e.gear) { if (g > e.gear) this.burst(0.07, { freq: 1200, gain: 0.05 }); e.gear = g; }
-    const inGear = Math.max(0, x * gears - g), idleRev = c.speed < 2 && c.throttle ? 0.7 : 0;
-    const rpm = 0.3 + Math.min(1, Math.max(inGear, idleRev)) * 0.55 + g * 0.06;
-    for (const { o, mul } of e.osc) set(o.frequency, 165 * rpm * mul * e.pitch, 0.035);
-    set(e.lp.frequency, 260 + rpm * (c.throttle ? 1500 : 500) + (c.boosting ? 900 : 0));
-    set(e.out.gain, 0.055 + (c.throttle ? 0.07 : 0.015) + (c.boosting ? 0.02 : 0));
-    const sq = Math.min(1, Math.max(0, Math.abs(c.slip) - 0.1) * 2.4) * Math.min(1, Math.abs(c.speed) / 18);
-    set(e.tyre.g.gain, sq * 0.2 + (c.scrape > 0 ? 0.12 : 0));
-    set(e.tyre.f.frequency, 1150 + Math.abs(c.speed) * 13);
-    set(e.wind.g.gain, x * x * 0.1 + (c.offroad ? Math.min(0.2, Math.abs(c.speed) * 0.01) : 0));
-    set(e.jet.g.gain, c.boosting ? 0.32 : 0, 0.07);
+    if (!e || !car) return;
+    const t = this.ctx.currentTime, dt = clamp(t - e.last, 0, 0.1), v = e.v;
+    e.last = t;
+    const b = Number.isFinite(box?.rpm) ? box : this.gearbox.update(car, dt), rpm = b.rpm, g = typeof b.gear === 'number' ? b.gear : 0;
+    if (g !== e.gear) { if (g && e.gear) { this.gear(g > e.gear); if (g > e.gear) e.cut = 0.11; } e.gear = g; }
+    e.cut = Math.max(0, e.cut - dt);
+    const gas = e.cut ? 0 : clamp(+car.throttle || 0);
+    e.load += (gas - e.load) * (1 - Math.exp(-dt * (gas > e.load ? 18 : 11)));
+
+    // Idle melts into the pulling loops (middle, then high revs) or, off the gas, into the braking one
+    const run = smooth((rpm - 1000) / 1500), high = smooth((rpm - 3900) / 2200) * Math.PI / 2, pull = Math.sqrt(0.06 + 0.94 * e.load) * run;
+    this.engineLoop('engineIdle', Math.sqrt(1 - run * 0.98), rpm);
+    this.engineLoop('engineAccel', pull * Math.cos(high), rpm);
+    this.engineLoop('engineRev', pull * Math.sin(high), rpm);
+    this.engineLoop('engineBraking', Math.sqrt(1 - e.load) * run, rpm);
+    const bright = 1700 + rpm * 0.35 + e.load * 9000 + (car.boosting ? 3000 : 0);
+    if (Math.abs(bright - e.bright) > 40) { e.bright = bright; e.tone.frequency.setTargetAtTime(bright, t, 0.05); }
+
+    const speed = Math.abs(car.speed) || 0, x = Math.min(1.25, speed / (car.spec?.top || 60));
+    const slide = clamp((Math.abs(car.slip || 0) - 0.1) * 2.6) * clamp(speed / 16) * (car.offroad ? 0.35 : 1);
+    this.level(v.skid, slide * SOUNDS.skid.volume, slide ? 0.05 : 0.09);
+    this.speed(v.skid, 0.86 + 0.22 * x + 0.1 * slide);
+    this.level(v.wind, (x * x * 0.75 + (car.offroad ? 0.25 * clamp(speed / 20) : 0)) * SOUNDS.wind.volume, 0.15);
+    this.speed(v.wind, 0.9 + 0.5 * x);
+    this.level(v.boost, car.boosting ? SOUNDS.boost.volume : 0, car.boosting ? 0.05 : 0.14);
+    this.speed(v.boost, 0.92 + 0.16 * x);
+    this.level(v.scrape, car.scrape > 0 ? SOUNDS.scrape.volume * clamp(0.4 + speed / 50) : 0, 0.04);
+  }
+
+  engineLoop(name, amount, rpm) {
+    const s = SOUNDS[name], v = this.eng.v[name];
+    this.level(v, (amount < 0.01 ? 0 : amount) * s.volume, 0.035);
+    this.speed(v, clamp(rpm / (s.rpm || 3500) * this.eng.pitch, 0.2, 4));
   }
 
   stopEngine() {
+    this.wantEngine = null;
     const e = this.eng;
     if (!e) return;
     this.eng = null;
-    const t = this.ctx.currentTime;
-    for (const g of [e.out, e.tyre.g, e.wind.g, e.jet.g]) { g.gain.cancelScheduledValues(t); g.gain.setTargetAtTime(0, t, 0.05); }
-    for (const n of [...e.osc.map((x) => x.o), e.tyre.s, e.wind.s, e.jet.s]) n.stop(t + 0.4);
-  }
-
-  mute(on) { this.muted = on; if (this.ctx) on ? this.ctx.suspend() : this.ctx.resume().catch(() => {}); }
-
-  // ---- music: a tiny step sequencer ----
-  playMusic(def) {
-    this.want = def;
-    if (!this.ctx || this.playing === def) return;
-    clearInterval(this.timer);
-    this.playing = def;
-    if (!def) return;
-    let step = 0, next = this.ctx.currentTime + 0.1;
-    const len = 60 / def.bpm / 4;
-    this.timer = setInterval(() => {
-      if (this.ctx.state !== 'running') return;
-      if (next < this.ctx.currentTime - 0.3) next = this.ctx.currentTime + 0.05;
-      while (next < this.ctx.currentTime + 0.18) { this.playStep(def, step++, next - this.ctx.currentTime); next += len; }
-    }, 60);
-  }
-
-  playStep(def, n, at) {
-    if (at < 0) at = 0;
-    const i = n % 16, bar = Math.floor(n / 16), root = def.root + def.prog[bar % 4], out = this.music, calm = def.calm;
-    if (!calm && i % 4 === 0) this.tone(130, 0.2, { type: 'sine', gain: 0.75, to: 40, at, out });
-    if (calm && i % 8 === 0) this.tone(110, 0.2, { type: 'sine', gain: 0.4, to: 42, at, out });
-    if (i % 8 === 4) this.burst(0.15, { freq: 1700, type: 'bandpass', gain: calm ? 0.16 : 0.36, at, out });
-    if (i % 2 === 0) this.burst(i % 4 === 2 ? 0.09 : 0.03, { freq: 7500, type: 'highpass', gain: calm ? 0.07 : 0.13, at, out });
-    const bass = calm ? [1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0] : [1, 0, 1, 1, 0, 1, 0, 1, 1, 0, 1, 1, 0, 1, 0, 2];
-    if (bass[i]) this.tone(NOTE(root + (bass[i] === 2 ? 12 : 0)), 0.17, { type: 'sawtooth', gain: 0.2, at, out });
-    const minor = [0, 7, 12, 15, 19, 15, 12, 7];
-    if (bar % 8 >= (calm ? 0 : 2) && (calm ? i % 4 === 2 : i % 2 === 1 || i === 0)) this.tone(NOTE(root + 24 + minor[(n * 3) % 8]), 0.16, { type: 'square', gain: 0.045, at, out });
-    if (i === 0) for (const k of [12, 15, 19]) this.tone(NOTE(root + k), len16(def) * 14, { type: 'triangle', gain: 0.07, at, out });
+    for (const n of ENGINE_LOOPS) this.fadeOut(e.v[n], 0.25);
   }
 }
-const len16 = (d) => 60 / d.bpm / 4;
 
-export const MENU_MUSIC = { bpm: 92, root: 38, prog: [0, 3, -4, -2], calm: true };
+// ---- finding the true ends of a loop ----
+// MP3 adds a sliver of silence at both ends. Most encoders note its exact size in the first frame;
+// some browsers cut it off themselves and some do not, so compare lengths to find out which happened.
+export function mp3Marks(data) {
+  const b = new Uint8Array(data);
+  let p = 0;
+  if (b[0] === 0x49 && b[1] === 0x44 && b[2] === 0x33) p = 10 + ((b[6] & 127) << 21 | (b[7] & 127) << 14 | (b[8] & 127) << 7 | (b[9] & 127));
+  if (b[p] !== 0xff || (b[p + 1] & 0xfe) !== 0xfa) return null;               // MPEG-1 layer III only
+  const rate = [44100, 48000, 32000][(b[p + 2] >> 2) & 3], word = (i) => ((b[i] << 24) | (b[i + 1] << 16) | (b[i + 2] << 8) | b[i + 3]) >>> 0;
+  let i = p + 4 + ((b[p + 3] >> 6) === 3 ? 17 : 32);
+  const id = String.fromCharCode(b[i], b[i + 1], b[i + 2], b[i + 3]);
+  if ((id !== 'Info' && id !== 'Xing') || !rate) return null;
+  const flags = word(i + 4);
+  if (!(flags & 1)) return null;
+  const total = word(i + 8) * 1152;
+  i += 8 + 4 + (flags & 2 ? 4 : 0) + (flags & 4 ? 100 : 0) + (flags & 8 ? 4 : 0);
+  if (b[i] !== 0x4c) return null;                                             // "LAME" or "Lavc": the ones that note it
+  const delay = (b[i + 21] << 4) | (b[i + 22] >> 4), pad = ((b[i + 22] & 15) << 8) | b[i + 23], length = total - delay - pad;
+  return length > 0 && delay + pad > 0 ? { rate, delay, pad, length } : null;
+}
+
+export function loopPoints(buffer, marks) {
+  const n = buffer.length, sr = buffer.sampleRate, ch = [];
+  for (let c = 0; c < buffer.numberOfChannels; c++) ch.push(buffer.getChannelData(c));
+  let a = 0, z = n;
+  const silent = (i) => ch.every((d) => Math.abs(d[i]) < 0.0015), most = Math.min(n >> 2, Math.round(sr * 0.15));
+  while (a < most && silent(a)) a++;
+  while (n - z < most && silent(z - 1)) z--;
+  if (a >= most) a = 0;                                                       // quiet on purpose, not padding
+  if (n - z >= most) z = n;
+  const shot = a / sr;
+  if (marks) {
+    const extra = n * marks.rate / sr - marks.length, lead = marks.delay + 529;
+    // [spare samples left in, where the sound starts]
+    const cases = [[0, 0], [marks.pad - 529, 0], [marks.delay + marks.pad, lead], [marks.delay + marks.pad + 1152, lead + 1152]];
+    const best = cases.reduce((p, q) => (Math.abs(q[0] - extra) < Math.abs(p[0] - extra) ? q : p));
+    if (Math.abs(best[0] - extra) < 40) { a = Math.round(best[1] * sr / marks.rate); z = Math.min(n, a + Math.round(marks.length * sr / marks.rate)); }
+  }
+  // Ease away any small step between the last and first sample, which would click on every repeat
+  const k = Math.min(Math.round(sr * 0.002), (z - a) >> 2);
+  for (const d of ch) {
+    const step = (d[z - 1] - d[a]) / 2;
+    if (Math.abs(step) > 0.001) for (let i = 0; i < k; i++) { const w = step * (1 - i / k) ** 2; d[a + i] += w; d[z - 1 - i] -= w; }
+  }
+  return { start: a / sr, end: z / sr, shot };
+}
+
 export const audio = new GameAudio();

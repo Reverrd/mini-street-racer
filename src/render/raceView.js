@@ -3,102 +3,156 @@ import * as THREE from 'three';
 import { World } from './world.js';
 import { CarModel } from './carModel.js';
 import { Effects } from './effects.js';
+import { trackAssets, vehicle } from './assets.js';
+import { shared } from './kit.js';
 
-const lerp = (a, b, t) => a + (b - a) * t;
+const lerp = (a, b, t) => a + (b - a) * t, ease = (rate, dt) => 1 - Math.exp(-rate * dt);
+export const CAMERAS = [['chase', 'Chase'], ['close', 'Close'], ['bonnet', 'Bonnet']];
+// distance behind, height, how far ahead it looks, look height, field of view, follow stiffness
+const RIG = { chase: [6.3, 2.05, 7, 0.95, 56, 7.5], close: [4.6, 1.5, 9, 0.9, 60, 10], bonnet: [0, 0, 20, 0, 66, 40] };
+
+export async function loadRace(race, q, onStep) {
+  const ids = [...new Set(race.cars.map((c) => c.spec.id))], kind = race.track.def.theme.kind, part = [0, 0], step = () => onStep?.(part[0] * 0.7 + part[1] * 0.3);
+  const [assets, ...cars] = await Promise.all([trackAssets(kind, q, (n) => { part[0] = n; step(); }), ...ids.map((id) => vehicle(id).then((m) => { part[1] += 1 / ids.length; step(); return m; }))]);
+  return { assets, cars: Object.fromEntries(ids.map((id, i) => [id, cars[i]])) };
+}
 
 export class RaceView {
-  constructor(race, { low, shake }) {
-    this.race = race;
-    this.world = new World(race.track, { low });
+  constructor(race, files, renderer, { q, shake, camera = 'chase' }) {
+    this.race = race; this.q = q; this.renderer = renderer;
+    this.world = new World(race.track, files.assets, q); this.look = this.world.look;
     this.scene = this.world.scene;
-    this.camera = new THREE.PerspectiveCamera(62, 1, 0.3, 1000);
-    this.fx = new Effects(this.scene);
-    this.shakeOn = shake; this.shake = 0; this.t = 0; this.camH = null;
+    this.camera = new THREE.PerspectiveCamera(56, 1, 0.2, 2400);
+    this.fx = new Effects(this.scene, q, this.look);
+    this.shakeOn = shake; this.shake = 0; this.t = 0; this.camH = null; this.mode = camera; this.jolt = new THREE.Vector3(); this.lean = 0; this.surge = 0; this.bob = 0;
+    const night = this.look.lampPow > 0 || this.look.head > 1;
     this.models = race.cars.map((c) => {
-      const m = new CarModel(c.spec, c.paint, this.world.env);
-      m.root.rotation.order = 'YXZ';
-      this.scene.add(m.root);
-      return m;
+      const m = new CarModel(files.cars[c.spec.id], c.spec, c.paint, q, { lamps: this.look.lampPow > 0, player: c.isPlayer });
+      m.root.rotation.order = 'YXZ'; m.headOn = night ? 1.1 : 0.7; this.scene.add(m.root); return m;
     });
-    this.look = new THREE.Vector3();
+    this.aim = new THREE.Vector3();
   }
 
-  resize(w, h) {
-    this.camera.aspect = w / h;
-    this.portrait = h > w;
-    this.fx.mat.uniforms.scale.value = h * 0.8;
+  prepare() { return this.world.capture(this.renderer, this.camera, this.q.post); }
+
+  resize(w, h, pr) {
+    this.camera.aspect = w / h; this.portrait = h > w;
+    this.fx.mat.uniforms.scale.value = h * 0.8 * (pr || 1);
     this.camera.updateProjectionMatrix();
   }
 
+  setCamera(mode) { this.mode = mode; this.cut = true; this.distS = null; }
   kick(f) { if (this.shakeOn) this.shake = Math.min(1, this.shake + f); }
 
   update(dt) {
     this.t += dt;
-    const { cars, player } = this.race;
+    const { cars, player } = this.race, P = this.camera.position;
     cars.forEach((c, i) => {
       const m = this.models[i];
-      m.root.position.set(c.x, c.y, c.z);
-      m.root.rotation.set(-Math.atan(c.grade), c.h, 0);
-      m.update(c, dt);
+      this.pose(m, c);
+      m.hazard = this.race.state === 'finished' && c.finish != null; m.update(c, dt);
+      if (!c.isPlayer) m.detail(Math.hypot(c.x - P.x, c.z - P.z));
+      if ((this.tick = (this.tick || 0) + 1) % 5 === 0 || m.lampS == null) { m.lampS = c.s; const n = this.world.lampsNear(c, 2); m.lampPos[0].set(...n[0]); m.lampPos[1].set(...n[1]); m.setEnv(this.world.probeAt(c.s), this.look.env); }
       this.carEffects(c, i);
     });
-    this.fx.update(dt);
-    this.chase(player, dt);
+    const k = player.spec.shape, sin = Math.sin(player.h), cos = Math.cos(player.h);
+    shared.uHead.value.set(player.x + sin * (k.wheelZ[0] + 0.75), player.y + 0.68, player.z + cos * (k.wheelZ[0] + 0.75));
+    shared.uHeadDir.value.set(sin, player.grade - 0.035 + this.models[cars.indexOf(player)].pitch * 1.5, cos).normalize();
+    this.chase(player, dt); if (this.shot) this.film(dt);
+    this.fx.update(dt); this.fx.lights(cars, this.camera, this.models);
     this.world.update(dt, this.camera, { x: player.vx, z: player.vz });
+  }
+
+  // Upright, or rolling over: the body turns about its middle and is lifted so its lowest corner touches the road
+  pose(m, c) {
+    const r = c.roll || 0, half = 0.62, wide = 0.94, g = m.root; g.rotation.set(-Math.atan(c.grade), c.h, r);
+    if (m.blob) m.blob.visible = !r; g.visible = !(c.ghost > 0 && Math.sin(this.t * 34) > 0.35); // blinks when it is put back on its wheels
+    if (!r) return g.position.set(c.x, c.y, c.z);
+    const lift = c.air + wide * Math.abs(Math.sin(r)) + half * Math.abs(Math.cos(r)); // the middle of the car above the road
+    g.position.set(c.x + Math.sin(r) * half * Math.cos(c.h), c.y + lift - Math.cos(r) * half, c.z - Math.sin(r) * half * Math.sin(c.h));
+  }
+
+  // Slow-motion shot of a rival going over, from low down on the far side, moving along with it
+  tipShot(car, dir) { this.shot = { car, dir, t: 0 }; this.cut = true; }
+  endShot() { if (!this.shot) return; this.shot = null; this.cut = true; this.distS = null; this.camera.fov = RIG[this.mode][4]; this.camera.updateProjectionMatrix(); }
+  film(dt) {
+    const S = this.shot, c = S.car, T = this.race.track, cam = this.camera; S.t += dt; const k = Math.min(1, S.t / 1.2), r = T.route(c.s, c.side), rel = c.lat - c.mid;
+    const ahead = 9.5 - k * 3, room = 9.4, away = Math.max(-room, Math.min(room, rel + S.dir * (5.2 - k)));
+    const to = Math.abs(away - rel) < 3 ? Math.max(-room, Math.min(room, rel - S.dir * 5)) : away; S.at = S.at == null ? to : lerp(S.at, to, ease(3, dt)); // against the wall there is only room on the other side
+    const p = T.route(c.s + ahead, c.side); cam.position.set(p.x - p.tz * S.at, p.y + 0.85 + k * 0.5, p.z + p.tx * S.at); cam.up.set(0, 1, 0); cam.lookAt(c.x, c.y + 0.9 + c.air * 0.5, c.z);
+    const fov = (this.portrait ? 62 : 46) - k * 5; cam.fov = fov; cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+    if (Math.random() < 0.5) this.fx.sparks(c.x, c.y - 0.2, c.z, c.vx, c.vz, 2); if (Math.random() < 0.35) this.fx.smoke(c.x, c.y, c.z, c.vx, c.vz, 0.5);
+  }
+  smash(f, car, force) {
+    this.world.forks.smash(f, car, force); this.fx.sparks(car.x, car.y, car.z, car.vx, car.vz, 14); for (let i = 0; i < 8; i++) this.fx.dust(car.x, car.y, car.z, car.vx * 2, car.vz * 2);
+    this.kick(Math.min(0.9, force * 0.022));
+  }
+
+  // What the effects pass needs to know this frame
+  frameInfo() {
+    const v = Math.abs(this.race.player.speed), cut = this.cut; this.cut = false;
+    return { wet: this.look.wet > 0.3 ? 1 : 0, blur: this.shot ? 0.12 : this.race.state === 'racing' ? Math.min(0.42, v / 125) : 0.15, keep: this.mode === 'bonnet' ? 5 : 9.5, cut };
   }
 
   carEffects(c, i) {
     const dx = c.x - this.camera.position.x, dz = c.z - this.camera.position.z;
     if (dx * dx + dz * dz > 6400) return;
-    const sin = Math.sin(c.h), cos = Math.cos(c.h), rz = c.spec.shape.wheelZ[1], v = Math.abs(c.speed);
-    const slide = c.isPlayer && v > 9 && (Math.abs(c.slip) > 0.17 || (c.braking && v > 20));
+    if (c.roll) return;
+    const S = c.spec.shape, sin = Math.sin(c.h), cos = Math.cos(c.h), rz = S.wheelZ[1], hx = S.hubX[1], v = Math.abs(c.speed);
+    const slide = c.isPlayer && v > 9 && (Math.abs(c.slip) > 0.17 || (c.braking && v > 20)), launch = this.race.state === 'racing' && this.race.time < 0.9 && c.throttle !== 0 && v < 14;
     for (const sx of [-1, 1]) {
-      const x = c.x + sin * rz + cos * sx * 0.85, z = c.z + cos * rz - sin * sx * 0.85;
-      if (c.isPlayer) this.fx.skid(sx, slide && !c.offroad, x, c.y, z, cos, -sin);
-      if (slide && Math.random() < 0.55) this.fx.smoke(x, c.y, z);
-      else if (Math.abs(c.lat) > 7.6 && v > 14 && Math.random() < 0.4) this.fx.smoke(x, c.y, z, this.dust(), 0.4);
-      if (c.boosting && Math.random() < 0.9) this.fx.flame(c.x + sin * (rz - 0.95) + cos * sx * 0.45, c.y + 0.4, c.z + cos * (rz - 0.95) - sin * sx * 0.45, c.vx, c.vz);
+      const x = c.x + sin * rz + cos * sx * hx, z = c.z + cos * rz - sin * sx * hx;
+      if (c.isPlayer) this.fx.skid(sx, (slide || launch) && !c.offroad, x, c.y, z, cos, -sin);
+      if ((slide || launch) && Math.random() < 0.6 * this.q.particles) this.fx.smoke(x, c.y, z, c.vx, c.vz, slide ? Math.min(1, Math.abs(c.slip) * 2.2 + 0.25) : 0.5);
+      else if (Math.abs(c.lat - c.mid) > 7.8 && (!c.isPlayer || c.offroad) && v > 14 && Math.random() < 0.45 * this.q.particles) this.fx.dust(x, c.y, z, c.vx, c.vz);
+      else if (this.look.wet > 0.3 && v > 18 && Math.random() < 0.5 * this.q.particles) this.fx.spray(x, c.y, z, c.vx, c.vz, v);
+      if (c.boosting && Math.random() < 0.9) this.fx.flame(c.x + sin * (rz - 0.88) + cos * sx * 0.45, c.y + 0.32, c.z + cos * (rz - 0.88) - sin * sx * 0.45, c.vx, c.vz);
     }
-    if (c.scrape > 0) this.fx.sparks(c.x + cos * -Math.sign(c.lat) * 0.9, c.y, c.z - sin * -Math.sign(c.lat) * 0.9, c.vx, c.vz, 1);
+    if (c.scrape > 0) this.fx.sparks(c.x + cos * -Math.sign(c.lat - c.mid) * 0.9, c.y, c.z - sin * -Math.sign(c.lat - c.mid) * 0.9, c.vx, c.vz, 2);
   }
 
-  dust() { return (this._dust ||= new THREE.Color(this.race.track.def.theme.shoulder).lerp(new THREE.Color('#fff'), 0.3).toArray()); }
-
   wallHit(c, force) {
-    this.fx.sparks(c.x, c.y, c.z, c.vx, c.vz, Math.min(22, 4 + force * 1.6));
-    this.kick(force * 0.06);
+    this.fx.sparks(c.x + Math.cos(c.h) * -Math.sign(c.lat - c.mid) * 0.9, c.y, c.z - Math.sin(c.h) * -Math.sign(c.lat - c.mid) * 0.9, c.vx, c.vz, Math.min(34, 6 + force * 2.2));
+    this.kick(force * 0.05); if (this.shakeOn) this.jolt.x += Math.sign(c.lat - c.mid) * Math.min(0.35, force * 0.02);
   }
 
   chase(p, dt) {
-    const cam = this.camera, race = this.race;
+    const cam = this.camera, race = this.race, m = this.models[race.cars.indexOf(p)]; let mode = this.mode; if (race.state !== 'racing' && mode === 'bonnet') mode = 'close';
+    if (mode !== this.lastMode) { if (this.lastMode) this.cut = true; this.lastMode = mode; }
+    const [back, up, ahead0, lookY, fov0, stiff] = RIG[mode];
     if (this.camH == null) this.camH = p.h;
     // Follow the direction of travel more than the nose, so drifts read on screen
-    const v = Math.hypot(p.vx, p.vz), travel = v > 5 && p.speed > 0 ? Math.atan2(p.vx, p.vz) : p.h;
-    let d = p.h + wrap(travel - p.h) * 0.55 - this.camH;
-    this.camH += wrap(d) * (1 - Math.exp(-7.5 * dt));
-    let ang = this.camH, dist = 6.9 + Math.min(1.5, v * 0.022) + (p.boosting ? 0.8 : 0), high = 2.75, side = 0;
-    this.distS = lerp(this.distS ?? dist, dist, 1 - Math.exp(-4 * dt)); dist = this.distS;
+    const v = Math.hypot(p.vx, p.vz), travel = v > 5 && p.speed > 0 ? Math.atan2(p.vx, p.vz) : p.h, inside = mode === 'bonnet';
+    this.camH += wrap(p.h + wrap(travel - p.h) * (inside ? 0 : 0.55) - this.camH) * ease(stiff, dt);
+    // The camera has weight too: it falls back under power, closes in under braking, and leans a touch in bends
+    this.surge = lerp(this.surge, Math.max(-14, Math.min(14, m.ax)) * 0.045, ease(3.2, dt)); this.lean = lerp(this.lean, m.ay * 0.0011, ease(4, dt));
+    let ang = this.camH, dist = back + Math.min(1.1, v * 0.016) + this.surge + (p.boosting ? 0.55 : 0), high = up, far = ahead0, ly = lookY;
+    this.distS = lerp(this.distS ?? dist, dist, ease(5, dt)); dist = this.distS;
     if (race.state === 'countdown') {
       const k = Math.min(1, Math.max(0, (race.time + 3.6) / 2.9)), e = 1 - (1 - k) ** 3;
-      ang += (1 - e) * 2.5; high = lerp(1.1, high, e); dist = lerp(9.5, dist, e);
-    } else if (race.state === 'finished') {
-      this.fin = (this.fin || 0) + dt;
-      ang += Math.min(this.fin, 3) * 0.85; high = 2.1; dist += 0.6;
+      ang += (1 - e) * 2.6; high = lerp(0.75, high, e); dist = lerp(7.2, dist, e); far = lerp(0.2, 2.5, e); ly = lerp(0.6, ly, e);
+    } else if (race.state === 'finished') { this.fin = (this.fin || 0) + dt; ang += Math.min(this.fin, 3) * 0.85; high = lerp(high, 1.2, Math.min(1, this.fin)); far = 0.4; ly = 0.6; }
+    const sin = Math.sin(ang), cos = Math.cos(ang);
+    if (inside) {
+      const [f, y] = p.spec.shape.eye;
+      cam.position.set(p.x + Math.sin(p.h) * f, p.y + y + m.heave * 0.5 + p.grade * f, p.z + Math.cos(p.h) * f);
+      this.aim.set(p.x + Math.sin(p.h) * 20, p.y + y - 0.75 + p.grade * 20 + m.pitch * -14, p.z + Math.cos(p.h) * 20);
+    } else {
+      cam.position.set(p.x - sin * dist, p.y + high - p.grade * dist * Math.cos(ang - p.h), p.z - cos * dist);
+      const h = race.state === 'racing' ? this.camH : ang; this.aim.set(p.x + Math.sin(h) * far, p.y + ly + p.grade * far, p.z + Math.cos(h) * far);
     }
-    const x = p.x - Math.sin(ang) * dist, z = p.z - Math.cos(ang) * dist;
-    const y = p.y + high - p.grade * dist * Math.cos(ang - p.h);
-    cam.position.set(x, y, z);
-    this.shake = Math.max(0, this.shake - dt * 2.8);
-    const s = this.shake ** 2 * 0.5 + (this.shakeOn && p.boosting ? 0.018 : 0) + (this.shakeOn && p.offroad && v > 8 ? 0.03 : 0);
-    if (s) { cam.position.x += (Math.random() - 0.5) * s; cam.position.y += (Math.random() - 0.5) * s; }
-    const ahead = race.state === 'racing' ? 6 : 1.2;
-    this.look.set(p.x + Math.sin(this.camH) * ahead, p.y + 1.15 + p.grade * ahead, p.z + Math.cos(this.camH) * ahead);
-    cam.lookAt(this.look);
-    const fov = (this.portrait ? 78 : 60) + Math.min(13, v * 0.18) + (p.boosting ? 9 : 0);
-    if (Math.abs(fov - cam.fov) > 0.02) { cam.fov = lerp(cam.fov, fov, 1 - Math.exp(-5 * dt)); cam.updateProjectionMatrix(); }
+    // Knocks push the camera once and spring back; the road adds only a fine tremble
+    this.shake = Math.max(0, this.shake - dt * 3.2); this.jolt.multiplyScalar(Math.exp(-7 * dt)); const right = [-Math.cos(ang), Math.sin(ang)];
+    const w = this.t * 31, amp = this.shakeOn ? this.shake ** 2 * 0.22 + (p.boosting ? 0.007 : 0) + (p.offroad && v > 8 ? 0.016 : 0) + Math.min(0.004, v * 0.00005) : 0;
+    const sx = amp * Math.sin(w * 1.13) + this.jolt.x, sy = amp * Math.sin(w * 1.71 + 1);
+    cam.position.x += right[0] * sx; cam.position.z += right[1] * sx; cam.position.y += sy;
+    cam.up.set(0, 1, 0); cam.lookAt(this.aim); cam.rotateZ(-this.lean * (inside ? 0.6 : 1));
+    const fov = fov0 + (this.portrait ? 18 : 0) + Math.min(11, v * 0.15) + (p.boosting ? 6 : 0);
+    if (Math.abs(fov - cam.fov) > 0.02) { cam.fov = lerp(cam.fov, fov, ease(4, dt)); cam.updateProjectionMatrix(); }
+    cam.updateMatrixWorld();
   }
 
-  dispose() { for (const m of this.models) m.dispose(); this.world.dispose(); this.fx.geo.dispose(); this.fx.skidGeo.dispose(); }
+  dispose() { for (const m of this.models) m.dispose(); this.fx.dispose(); this.world.dispose(); }
 }
 
 function wrap(a) { return Math.atan2(Math.sin(a), Math.cos(a)); }

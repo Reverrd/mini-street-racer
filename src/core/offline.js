@@ -1,9 +1,11 @@
 // Saves the game for offline play and watches for new versions. Published builds only.
-export const offline = { ready: false, update: false, onchange: () => {} };
+import { desktop } from './install.js';
+export const offline = { ready: desktop, // the downloaded app has every file inside it
+   update: false, onchange: () => {} };
 
 export function startOffline() {
   const sw = navigator.serviceWorker;
-  if (!import.meta.env.PROD || !sw) return;
+  if (!import.meta.env.PROD || !sw || desktop) return;
   const had = !!sw.controller; // already saved from an earlier visit
   const set = (k) => { if (!offline[k]) { offline[k] = true; offline.onchange(k); } };
   // A new version took over while this one is open: it is used from the next start, or when the player taps update

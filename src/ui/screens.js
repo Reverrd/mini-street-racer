@@ -3,7 +3,7 @@ import { save, storageOk } from '../core/save.js';
 import { CARS, carById, carStats } from '../data/cars.js';
 import { TRACKS, trackById } from '../data/tracks.js';
 import { LEVELS, PEOPLE, DIFFICULTY, describeNeed } from '../data/story.js';
-import { install, HOWTO, DEVICES } from '../core/install.js';
+import { install, HOWTO, DEVICES, DOWNLOADS } from '../core/install.js';
 import { offline } from '../core/offline.js';
 import { formatTime } from '../game/race.js';
 import { helmet, trackCard, ICON } from './art.js';
@@ -12,6 +12,12 @@ const money = (n) => `${ICON.coin}<b>${n.toLocaleString('en')}</b>`;
 const wallet = () => `<div class="wallet" aria-label="${save.money} credits">${money(save.money)}</div>`;
 const head = (title) => `<header class="bar"><button class="back" data-act="back" aria-label="Back">${ICON.back}</button><h1>${title}</h1>${wallet()}</header>`;
 const seg = (name, opts, val) => `<div class="seg" role="group">${opts.map(([v, t]) => `<button data-act="set" data-k="${name}" data-v="${v}" aria-pressed="${String(v) === String(val)}">${t}</button>`).join('')}</div>`;
+
+// Steering choice for the device in hand: shown in Settings and on the pause sheet
+const isTouch = () => document.documentElement.classList.contains('touch');
+const steering = (note) => { const s = save.settings, t = isTouch();
+  return `<div class="row steering"><label>Steer with</label>${t ? seg('tilt', [[false, 'Thumb pad'], [true, 'Tilting']], s.tilt) : seg('mouse', [[false, 'Keyboard'], [true, 'Mouse']], s.mouse)}</div>
+    ${note ? `<p class="hint" role="status">${note}</p>` : t && s.tilt ? '<p class="hint">Hold the phone sideways and turn it like a steering wheel.</p>' : !t && s.mouse ? '<p class="hint">Move the mouse left or right of the middle to steer. Left button for gas, right button to brake, wheel button or Space to boost.</p>' : ''}`; };
 
 export const menu = () => {
   const done = save.level >= LEVELS.length, next = LEVELS[save.level];
@@ -90,6 +96,7 @@ export const app = ({ on = install.device }) => `<section class="page">${head('G
   <div class="get"><p>Give the game its own icon and window. It opens without the browser bar and works with no internet.</p>
     ${install.done ? '<p class="good">Installed. Open it from its new icon.</p>' : install.prompt ? '<button class="btn main" data-act="install">Install now</button>' : ''}
     <div class="seg" role="group" aria-label="Your device">${Object.entries(DEVICES).map(([k, t]) => `<button data-act="app-on" data-id="${k}" aria-pressed="${k === on}">${t}</button>`).join('')}</div>
+    ${on === 'computer' ? `<div class="ways">${DOWNLOADS.map(([n, url, need, steps]) => `<div><a class="btn main" href="${url}">Download for ${n}</a><p class="hint">${need}</p><ol>${steps.map((x) => `<li><span>${x}</span></li>`).join('')}</ol></div>`).join('')}</div><h2 class="or">Or install it from your browser</h2>` : ''}
     <div class="ways">${HOWTO[on].map(([b, steps]) => `<div><h2>${b}</h2><ol>${steps.map((x) => `<li><span>${x}</span></li>`).join('')}</ol></div>`).join('')}</div>
     <p class="hint">Open the app once while you’re online so it can save itself. On iPhone and in Safari, the app may keep its own progress, so install it before you start the story.</p>
   </div></section>`;
@@ -102,9 +109,10 @@ export const welcome = ({ to }) => `<section class="page">${head('New here?')}
 export const taught = () => `<section class="over"><div class="sheet"><h1>You’re ready</h1><p>Slide through corners to fill your boost, and save it for the straights. Easy rivals make room, so start there.</p>
   <button class="btn main wide" data-act="go" data-to="story">Start the story</button><button class="btn wide" data-act="go" data-to="quick">Quick play</button><button class="btn quiet wide" data-act="go" data-to="menu">Menu</button></div></section>`;
 
-export const pause = (lesson) => `<section class="over"><div class="sheet"><h1>Paused</h1>
+export const pause = (lesson, note) => `<section class="over"><div class="sheet"><h1>Paused</h1>
   <button class="btn main wide" data-act="resume">Resume</button><button class="btn wide" data-act="restart">Restart ${lesson ? 'lesson' : 'race'}</button><button class="btn wide" data-act="quit">${lesson ? 'Leave lesson' : 'Quit to menu'}</button>
-  <p class="keys">Arrows or WASD to drive, Down or S to brake, Space to boost, R to get back on track</p></div></section>`;
+  ${steering(note)}
+  <p class="keys">Arrows or WASD to drive, Down or S to brake, Space to boost, C to change camera, R to get back on track</p></div></section>`;
 
 export const rotate = () => `<section class="over rotate"><div>${ICON.phone}<h1>Turn your phone sideways</h1><p>Racing needs the wide view.</p><button class="btn quiet" data-act="upright">Play upright anyway</button></div></section>`;
 
@@ -130,14 +138,27 @@ export const ending = () => `<section class="brief ending"><div class="scene">06
   <div class="talk us">${helmet(PEOPLE.marlo, 120)}<div class="words"><h2>Marlo<small>Your mechanic</small></h2><p>Eleven hours ago nobody knew your name. Listen to that. They’re all saying it. Come on, breakfast’s on you.</p></div></div>
   <footer><p class="goal">Story complete. Every race stays open to run again.</p><button class="btn main" data-act="go" data-to="menu">Back to menu</button></footer></section>`;
 
-export const settings = ({ confirm }) => {
+const GRAPHICS = {
+  auto: 'Picks a level for this device, then sharpens or softens the picture to keep it smooth.',
+  low: 'No shadows or reflections. For older phones and laptops.',
+  medium: 'Shadows, glowing lights and glossy paint. For most phones and laptops.',
+  high: 'Adds wet-road reflections, contact shading and motion blur. For a real graphics card.',
+  ultra: 'Sharpest picture, longest view, finest reflections. For a strong graphics card.',
+};
+export const settings = ({ confirm, note }) => {
   const s = save.settings, slide = (k, label, min, max) => `<div class="row"><label for="s-${k}">${label}</label><input id="s-${k}" type="range" min="${min}" max="${max}" step="0.05" value="${s[k]}" data-range="${k}"></div>`;
   return `<section class="page settings">${head('Settings')}<div class="rows">
-    ${slide('music', 'Music', 0, 1)}${slide('sfx', 'Sound effects', 0, 1)}${slide('steer', 'Steering strength', 0.6, 1.4)}
-    <div class="row"><label>Graphics</label>${seg('quality', [['auto', 'Auto'], ['low', 'Low'], ['high', 'High']], s.quality)}</div>
+    ${slide('music', 'Music', 0, 1)}${slide('engine', 'Engine and tyres', 0, 1)}${slide('environment', 'Surroundings', 0, 1)}${slide('effects', 'Effects and buttons', 0, 1)}
+    <div class="row"><label>All sound</label>${seg('muted', [[false, 'On'], [true, 'Muted']], s.muted)}</div>
+    ${steering(note)}
+    ${slide('steer', 'Steering strength', 0.6, 1.4)}
+    <div class="row"><label>Graphics</label>${seg('quality', [['auto', 'Auto'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['ultra', 'Ultra']], s.quality)}</div>
+    <p class="hint level">${GRAPHICS[s.quality]}</p>
+    <div class="row"><label>Camera</label>${seg('camera', [['chase', 'Chase'], ['close', 'Close'], ['bonnet', 'Bonnet']], s.camera)}</div>
     <div class="row"><label>Speed in</label>${seg('units', [['kmh', 'km/h'], ['mph', 'mph']], s.units)}</div>
     <div class="row"><label>Automatic gas on touch</label>${seg('autoGas', [[false, 'Off'], [true, 'On']], s.autoGas)}</div>
     <div class="row"><label>Camera shake</label>${seg('shake', [[false, 'Off'], [true, 'On']], s.shake)}</div>
+    <div class="row"><label>Slow-motion crashes</label>${seg('slowmo', [[false, 'Off'], [true, 'On']], s.slowmo)}</div>
     <div class="row"><label>Saved progress</label>${confirm ? '<div class="seg"><button data-act="reset-yes" class="danger">Erase everything</button><button data-act="reset-no">Keep it</button></div>' : '<div class="seg"><button data-act="reset">Reset progress</button></div>'}</div>
     <div class="row"><label>Play without internet</label><span class="state">${offline.ready ? 'Ready on this device' : 'Not saved yet'}</span></div>
     ${storageOk ? '' : '<p class="hint">This browser is blocking storage, so progress will be lost when you close the tab.</p>'}

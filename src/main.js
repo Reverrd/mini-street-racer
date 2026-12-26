@@ -6,13 +6,16 @@ import { save, persist, resetProgress } from './core/save.js';
 import { install, askInstall } from './core/install.js';
 import { offline, startOffline } from './core/offline.js';
 import { audio, MENU_MUSIC } from './core/audio.js';
+import { Gearbox } from './core/gearbox.js';
 import { Input } from './core/input.js';
 import { Race, autopilot } from './game/race.js';
 import { carById } from './data/cars.js';
 import { trackById } from './data/tracks.js';
 import { LEVELS, DIFFICULTY, QUICK_RIVALS } from './data/story.js';
 import { Studio } from './render/studio.js';
-import { RaceView } from './render/raceView.js';
+import { RaceView, loadRace, CAMERAS } from './render/raceView.js';
+import { Post } from './render/post.js';
+import { LEVELS as QUALITY, ORDER, guess, levelFor } from './render/quality.js';
 import { Lesson, STEPS } from './game/lesson.js';
 import { Hud } from './ui/hud.js';
 import * as screens from './ui/screens.js';
@@ -22,12 +25,13 @@ const ui = $('#ui'), wipe = $('#wipe');
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
-const TIPS = ['Brake while turning to start a drift.', 'Boost refills as you drive. Drifting fills it faster.', 'Save boost for the long straights.', 'The inside line is shorter. Clip the kerb.', 'A long slide beats three short ones.'];
+const TIPS = ['Brake while turning to start a drift.', 'Boost refills as you drive. Drifting fills it faster.', 'Save boost for the long straights.', 'The inside line is shorter. Clip the kerb.', 'A long slide beats three short ones.', 'Watch the signs where the road splits. A red cross means that way is closed.', 'Swerve hard into a rival at speed to roll it over.', 'You can smash through a roadblock, but it costs you most of your speed.'];
 const BACK = { story: 'menu', quick: 'menu', garage: 'menu', settings: 'menu', tracks: 'quick', pick: 'quick', brief: 'story', welcome: 'menu', app: 'menu', taught: 'menu' };
 
 let renderer, studio, hud, input;
 let screen = 'menu', data = {}, view = null, race = null, setup = null;
 let lesson = null, paused = false, busy = false, upright = false, finishing = 0, resultsShown = false;
+let post = null, built = null, box = new Gearbox(), autoLevel = 'medium';
 let scale = 1, slow = 0, frames = 0, dbg = null;
 
 // ---------- screens ----------
@@ -61,6 +65,7 @@ function go(to) {
 function frameStudio() {
   const wide = !isTall();
   if (screen === 'garage' || screen === 'pick') wide ? studio.frame(0.2, 0, 8.6) : studio.frame(0, -0.2, 16);
+  else if (screen === 'quick' && wide) studio.frame(0.22, -0.13, 13);
   else wide ? studio.frame(0.2, 0.06, 8.8) : studio.frame(0, 0.0, 19.5);
 }
 
@@ -81,7 +86,7 @@ async function leaveRace(then) {
 
 function endRace() {
   view?.dispose(); view = null; race = null; lesson = null; paused = false;
-  input.enabled = false; input.clear(); hud.hide(); audio.stopEngine(); closeOverlay();
+  input.enabled = false; input.clear(); hud.hide(); audio.stopEngine(); audio.ambience(null); closeOverlay();
 }
 
 function overlay(html) { closeOverlay(); const d = document.createElement('div'); d.id = 'overlay'; d.innerHTML = html; d.firstElementChild.style.cssText = 'position:fixed;inset:0'; document.body.append(d); d.querySelector('.btn.main')?.focus({ preventScroll: true }); }
@@ -109,7 +114,9 @@ function learned() { if (!save.taught) { save.taught = true; persist(); } }
 async function startRace(s) {
   if (busy) return;
   busy = true; setup = s;
-  goFullscreen();
+  audio.transition(); audio.playMusic(null);
+  const sounds = audio.preload('race', { track: s.track.id, kind: s.track.theme.kind });
+  goFullscreen(); if (save.settings.tilt && input.isTouch) useTilt();
   try {
     await transition(async () => {
       if (race) endRace();
@@ -118,21 +125,27 @@ async function startRace(s) {
     });
     const t0 = performance.now();
     await wait(80); // let the loading screen paint before the heavy work
+    if (built !== level()) setLevel(); // Auto may have changed level since the effects were built
     race = new Race(s);
     lesson = s.lesson ? new Lesson(race) : null;
-    view = new RaceView(race, { low: save.settings.quality === 'low', shake: save.settings.shake && !calm.matches });
-    resize();
+    const q = QUALITY[level()], bar = (n) => { const b = $('.loadbar i'); if (b) b.style.transform = `scaleX(${n})`; };
+    const files = await loadRace(race, q, (n) => bar(n * 0.7));
+    await wait(30);
+    view = new RaceView(race, files, renderer, { q, shake: save.settings.shake && !calm.matches, camera: save.settings.camera });
+    renderer.toneMappingExposure = view.look.exposure;
+    resize(); await view.prepare(); bar(0.9);
     view.update(0.001);
-    renderer.compile(view.scene, view.camera);
-    await wait(Math.max(0, 1500 - (performance.now() - t0)));
+    draw(view.scene, view.camera, view.frameInfo()); // first frame uploads the pictures while the loading screen still covers it
+    bar(1); await sounds;
+    await wait(Math.max(0, 1200 - (performance.now() - t0)));
     await transition(() => {
       ui.innerHTML = ''; screen = 'race';
-      paused = false; finishing = 0; resultsShown = false; slow = frames = 0;
+      paused = false; finishing = 0; stopShot(); lastShot = -99; resultsShown = false; slow = frames = 0;
       document.activeElement?.blur();
       input.clear(); input.enabled = true;
       hud.start(race, save.settings.units, save.settings.autoGas);
-      audio.startEngine(1.25 - race.player.spec.top / 200);
-      audio.playMusic(s.track.music);
+      box.reset(); audio.startEngine(1.25 - race.player.spec.top / 200, race.player.spec.kind);
+      audio.ambience(s.track.theme.kind); audio.playMusic({ id: 'race', track: s.track.id });
       checkOrientation();
     });
   } catch (e) {
@@ -150,6 +163,15 @@ function setPaused(on) {
   if (on) { overlay(screens.pause(!!lesson)); audio.mute(true); } else { closeOverlay(); audio.mute(false); last = performance.now(); }
 }
 
+// Starts the phone's motion sensor. If it can't be used, says why and goes back to the thumb pad
+async function useTilt() {
+  const r = await input.setTilt(save.settings.tilt);
+  if (r === 'ok') return;
+  save.settings.tilt = false; persist(); input.setTilt(false);
+  const note = r === 'denied' ? 'Motion access was refused, so you’re back on the thumb pad. Close the game fully and open it again to be asked once more.' : 'This phone or browser isn’t sharing its motion sensor, so you’re back on the thumb pad.';
+  if (screen === 'settings') refresh({ note }); else if ($('#overlay .sheet') && paused) overlay(screens.pause(!!lesson, note)); else if (screen === 'race') hud.say('Tilt isn’t available. Use the pad', false, 3);
+}
+
 function goFullscreen() {
   if (!input.isTouch || document.fullscreenElement) return;
   const p = document.documentElement.requestFullscreen?.({ navigationUI: 'hide' });
@@ -162,18 +184,31 @@ function checkOrientation() {
   else if (!need && shown) { closeOverlay(); setPaused(false); }
 }
 
+// Slow motion while a rival rolls over. The race itself slows down, so the shot costs no time, and
+// the car steers itself until the view is back behind it.
+const SHOT = 3.3; let shot = null, lastShot = -99;
+function stopShot() { if (shot) { shot = null; view?.endShot(); } $('#hud').classList.remove('cine'); }
+function pace(dt) {
+  if (!shot) return dt;
+  if ((shot.t += dt) >= SHOT) { stopShot(); return dt; }
+  return dt * (shot.t < 1.7 ? 0.3 : 0.58); // the roll itself slowest, then the landing
+}
+
 function handleEvents() {
   const E = race.events;
   for (const e of E) {
     switch (e.type) {
-      case 'count': hud.shout(e.n); audio.count(); break;
-      case 'go': hud.shout('Go'); audio.go(); break;
+      case 'count': hud.shout(e.n); audio.count(); view.world.setStart(4 - e.n); break;
+      case 'go': hud.shout('Go'); audio.go(); view.world.setStart('go'); break;
       case 'lap': if (lesson) break; hud.say(e.final ? 'Final lap' : `Lap ${e.lap}`); audio.lap(); break;
       case 'drift': hud.say(`Drift +${e.pts.toLocaleString('en')}`); audio.drift(); break;
       case 'empty': if (!lesson) hud.say('Boost empty. Slide to refill'); audio.deny(); break;
       case 'wall': audio.hit(e.force); view.wallHit(e.car, e.force); buzz(e.force); break;
       case 'bump': if (race.time - (view.lastBump || -1) > 0.15) { audio.hit(e.force * 0.7); view.kick(e.force * 0.03); } view.lastBump = race.time; break;
-      case 'finish': hud.shout('Finish'); input.enabled = false; finishing = 2.8; race.results().won ? audio.win() : audio.lose(); break;
+      case 'fork': { const { f } = e, open = f.blocked && ((f.blocked === 'main') === (f.side > 0) ? 'right' : 'left'); open ? (hud.say(`Road closed. Keep ${open}`, false, 2.6, open), audio.deny()) : hud.say('Both roads open. Take your pick', false, 2.2); break; }
+      case 'smash': audio.hit(Math.min(20, e.force * 0.45)); view.smash(e.f, e.car, e.force); buzz(12); break;
+      case 'flip': audio.hit(18); view.kick(0.5); buzz(12); hud.say(`${e.car.name} rolled over. Boost +25%`, false, 2.4); if (save.settings.slowmo && !calm.matches && screen === 'race' && !shot && race.time - lastShot > 8) { shot = { t: 0 }; lastShot = race.time; view.tipShot(e.car, e.dir); $('#hud').classList.add('cine'); } break;
+      case 'finish': stopShot(); hud.shout('Finish'); input.enabled = false; finishing = 2.8; race.results().won ? audio.win() : audio.lose(); audio.playMusic(null); break;
     }
   }
   E.length = 0;
@@ -211,7 +246,7 @@ function finishRace() {
   persist();
   if (pay) audio.coin();
   hud.hide(); audio.stopEngine();
-  screen = 'results';
+  screen = 'results'; audio.playMusic(r.won ? 'victory' : 'defeat');
   ui.innerHTML = screens.results({ r, pay, level: s.level, note, quote, finale });
   ui.querySelector('.btn.main')?.focus({ preventScroll: true });
 }
@@ -243,9 +278,13 @@ const ACTS = {
     const q = screen === 'quick', target = q ? save.quick : save.settings;
     target[d.k] = d.k === 'laps' ? +d.v : d.v === 'true' ? true : d.v === 'false' ? false : d.v;
     persist();
-    if (d.k === 'quality') { scale = 1; resize(); }
+    if (d.k === 'tilt') useTilt();
+    if ($('#overlay .sheet')) { overlay(screens.pause(!!lesson)); return $(`#overlay [data-k=${d.k}][data-v="${d.v}"]`)?.focus({ preventScroll: true }); }
+    if (d.k === 'quality') setLevel();
+    if (d.k === 'muted') audio.setVolumes(save.settings);
     refresh();
   },
+  camera: () => { const i = CAMERAS.findIndex(([k]) => k === save.settings.camera), [k, name] = CAMERAS[(i + 1) % CAMERAS.length]; save.settings.camera = k; persist(); view?.setCamera(k); hud.say(`${name} camera`); },
   reset: () => refresh({ confirm: true }),
   'reset-no': () => refresh({}),
   'reset-yes': () => { resetProgress(); refresh({}); },
@@ -291,7 +330,7 @@ function bindUI() {
     list[i < 0 ? (list.findIndex((n) => !n.classList.contains('back'))) : (i + step + list.length) % list.length].focus();
     e.preventDefault();
   });
-  input.onAction = (a) => { if (a === 'pause') setPaused(true); if (a === 'reset' && race?.state === 'racing') race.reset(); };
+  input.onAction = (a) => { if (a === 'pause') setPaused(true); if (a === 'camera') ACTS.camera(); if (a === 'reset' && race?.state === 'racing') race.reset(); };
   // Measure the page itself: during a rotation, phones report the old window size for a moment
   new ResizeObserver(() => { resized = true; scrollTo(0, 0); }).observe(ui);
   for (const n of ['resize', 'orientationchange']) addEventListener(n, () => { resized = true; });
@@ -308,13 +347,25 @@ const isTall = () => ui.clientHeight > ui.clientWidth;
 let resized = false; // applied just before the next frame is drawn, so the picture never blanks
 function resize() {
   resized = false;
-  const w = ui.clientWidth || innerWidth, h = ui.clientHeight || innerHeight, q = save.settings.quality, dpr = devicePixelRatio || 1;
-  const base = q === 'low' ? Math.min(dpr, 1) : q === 'high' ? Math.min(dpr, 2) : Math.min(dpr, input.isTouch ? 1.6 : 2);
+  const w = ui.clientWidth || innerWidth, h = ui.clientHeight || innerHeight, q = save.settings.quality, dpr = devicePixelRatio || 1, Q = QUALITY[level()], base = Math.min(dpr, Q.dpr, Math.sqrt(Q.pixels / (w * h)));
   renderer.setPixelRatio(base * (q === 'auto' ? scale : 1));
   renderer.setSize(w, h, false);
-  studio.resize(w, h); view?.resize(w, h);
+  studio.resize(w, h); view?.resize(w, h, renderer.getPixelRatio());
   if (!race) frameStudio();
   checkOrientation();
+}
+
+const level = () => levelFor(save.settings.quality, autoLevel);
+function makeStudio() {
+  built = level(); const q = QUALITY[built]; post?.dispose(); post = q.post ? new Post({ ...q }) : null; renderer.shadowMap.enabled = q.shadow > 0;
+  studio = new Studio(renderer, q);
+}
+function setLevel() { scale = 1; capped = false; before = 0; const car = studio.spec; makeStudio(); studio.setCar(car); resize(); frameStudio(); }
+let lastScene = null;
+function draw(scene, camera, fx = {}) {
+  if (!race) renderer.toneMappingExposure = 1;
+  if (scene !== lastScene || fx.cut) { post?.cut(); lastScene = scene; }
+  if (post) post.render(renderer, scene, camera, fx); else { renderer.setRenderTarget(null); renderer.render(scene, camera); }
 }
 
 // Auto quality: if frames run long, drop resolution a step at a time. If a drop doesn't make
@@ -328,6 +379,7 @@ function watchSpeed(ms) {
   if (before && avg > before * 0.93) { capped = true; scale = Math.min(1, scale / 0.84); resize(); return; }
   before = 0;
   if (avg > 22 && scale > 0.6) { before = avg; scale = Math.max(0.6, scale * 0.84); resize(); }
+  else if (avg > 30 && scale <= 0.6 && ORDER.indexOf(autoLevel) > 0) autoLevel = ORDER[ORDER.indexOf(autoLevel) - 1]; // the next race loads one level lower
 }
 
 let last = performance.now();
@@ -338,33 +390,34 @@ function frame(now) {
   tick(Math.min(0.05, Math.max(0, ms / 1000)), ms);
 }
 
-function tick(dt, ms = 16) {
+function tick(dt, ms = 16, show = true) {
   if (race && view && screen !== 'loading') {
     if (!paused) {
-      const controls = screen === 'taught' ? autopilot(race.player, race.track, 0.5) : dbg?.bot ? autopilot(race.player, race.track, dbg.bot) : input.read(save.settings);
+      dt = pace(dt); const controls = screen === 'taught' || shot ? autopilot(race.player, race.track, shot ? 0.9 : 0.5) : dbg?.bot ? autopilot(race.player, race.track, dbg.bot) : input.read(save.settings);
       const n = Math.ceil(dt / 0.0125);
       for (let i = 0; i < n; i++) race.step(dt / n, controls);
       handleEvents();
       view.update(dt);
-      audio.engine(race.player);
+      const gears = box.update(race.player, dt); audio.engine(race.player, gears);
       if (lesson && screen === 'race') {
         if (lesson.update(dt, controls)) audio.coin();
-        hud.teach(lesson, STEPS, { touch: input.isTouch, autoGas: input.isTouch && save.settings.autoGas, mph: save.settings.units === 'mph' });
+        hud.teach(lesson, STEPS, { touch: input.isTouch, mouse: input.mouseOn, tilt: input.tiltOn, autoGas: input.isTouch && save.settings.autoGas, mph: save.settings.units === 'mph' });
         if (lesson.finished) endLesson();
       }
-      if (screen === 'race') { hud.update(race); watchSpeed(ms); }
+      if (screen === 'race') { hud.steer(input); hud.update(race, gears); watchSpeed(ms); }
       if (finishing > 0 && !resultsShown && (finishing -= dt) <= 0) finishRace();
     }
-    renderer.render(view.scene, view.camera);
+    if (show) draw(view.scene, view.camera, view.frameInfo());
   } else if (screen !== 'loading') {
     studio.update(dt);
-    renderer.render(studio.scene, studio.camera);
+    draw(studio.scene, studio.camera);
   }
 }
 
 async function boot() {
   try {
     renderer = new THREE.WebGLRenderer({ canvas: $('#view'), antialias: true, powerPreference: 'high-performance' });
+    renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
   } catch {
     ui.innerHTML = screens.fatal('This browser has 3D graphics (WebGL) turned off. Turn it on or try another browser, then reload.');
     document.addEventListener('click', (e) => { if (e.target.closest('[data-act=reload]')) location.reload(); });
@@ -375,14 +428,14 @@ async function boot() {
   await Promise.race([document.fonts.load('900 40px "Anybody Variable"').catch(() => {}), wait(1500)]);
   input = new Input();
   hud = new Hud($('#hud'), input);
-  studio = new Studio();
+  autoLevel = guess(renderer.getContext(), input.isTouch); makeStudio();
   audio.setVolumes(save.settings); audio.playMusic(MENU_MUSIC);
   bindUI(); resize(); show('menu');
   offline.onchange = () => { if (screen === 'menu' || screen === 'settings') refresh(); };
   install.onchange = () => { if (screen === 'app') refresh(); };
   startOffline();
   if (import.meta.env.DEV) {
-    dbg = window.__msr = { bot: 0, audio, tick, save, input, renderer, studio, get race() { return race; }, get view() { return view; }, get screen() { return screen; }, get scale() { return scale; }, startRace, storySetup, quickSetup, lessonSetup, get lesson() { return lesson; } };
+    dbg = window.__msr = { bot: 0, audio, tick, save, input, renderer, get studio() { return studio; }, get race() { return race; }, get view() { return view; }, get screen() { return screen; }, get scale() { return scale; }, get level() { return level(); }, get post() { return post; }, THREE, startRace, storySetup, quickSetup, lessonSetup, get lesson() { return lesson; } };
   }
   requestAnimationFrame(frame);
 }

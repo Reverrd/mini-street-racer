@@ -2,11 +2,12 @@
 import { Race, autopilot } from '../src/game/race.js';
 import { TRACKS } from '../src/data/tracks.js';
 import { CARS } from '../src/data/cars.js';
+const SEED = +(process.argv[2] || 7); // which roadblocks appear
 let bad = 0;
 for (const def of TRACKS) {
   const out = [];
   for (const car of CARS) {
-    const r = new Race({ track: def, laps: 1, playerCar: car.id, rivals: [], need: { place: 1 } });
+    const r = new Race({ seed: SEED, track: def, laps: 1, playerCar: car.id, rivals: [], need: { place: 1 } });
     let walls = 0, hard = 0, key = 0; const late = Array(10).fill(0); // presses land a sixth of a second late, like a person's
     while (r.state !== 'finished' && r.time < 200) {
       const want = autopilot(r.player, r.track, 1).steer;

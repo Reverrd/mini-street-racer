@@ -1,10 +1,13 @@
 // Tracks: a loose loop of [x, z] control points (smoothed and resampled in game/track.js),
 // hills as [amplitude, cycles per lap, phase], and a theme that drives the renderer.
+// forks: places where the road splits. `at` is how far round the lap (0 to 1), `len` metres until the roads
+// join again, `side` 1 for right or -1 for left. A branch inside a bend is a shortcut, outside it is longer.
 export const TRACKS = [
   {
     id: 'harbour', name: 'Container Row', place: 'Harbour', time: '18:52', scale: 1.15, laps: 2,
     points: [[0, 0], [0, 220], [40, 330], [150, 360], [240, 300], [260, 180], [340, 100], [350, -40], [290, -150], [180, -170], [110, -90], [40, -130]],
     baseY: 2.4, hills: [],
+    forks: [{ at: 0.251, len: 320, side: -1 }, { at: 0.517, len: 310, side: 1 }],
     theme: {
       kind: 'harbour', skyTop: '#39307a', skyMid: '#e0607a', skyLow: '#ffb45c', fog: '#e88a6d', fogNear: 120, fogFar: 640,
       sun: { dir: [-0.5, 0.1, 0.9], color: '#fff0c0', size: 0.05 }, stars: 0,
@@ -18,6 +21,7 @@ export const TRACKS = [
     id: 'city', name: 'Glass Mile', place: 'Downtown', time: '22:30', scale: 1.1, laps: 2,
     points: [[0, 0], [0, 260], [60, 330], [200, 330], [262, 260], [262, 160], [325, 100], [460, 100], [525, 35], [525, -120], [460, -185], [310, -185], [235, -100], [150, -100], [80, -165], [15, -120]],
     baseY: 1, hills: [[2.2, 2, 0.4]],
+    forks: [{ at: 0.217, len: 320, side: -1 }, { at: 0.504, len: 310, side: 1 }],
     theme: {
       kind: 'city', skyTop: '#0c1036', skyMid: '#27337e', skyLow: '#8f4bb0', fog: '#303180', fogNear: 90, fogFar: 520,
       sun: null, stars: 120, rain: true,
@@ -31,6 +35,7 @@ export const TRACKS = [
     id: 'pass', name: 'Fog Pass', place: 'Mountain road', time: '01:15', scale: 1.12, laps: 2,
     points: [[0, 0], [5, 180], [85, 275], [65, 390], [140, 490], [260, 450], [280, 325], [365, 255], [480, 290], [570, 200], [510, 85], [385, 105], [300, 35], [340, -80], [255, -170], [130, -120], [30, -130]],
     baseY: 16, hills: [[11, 1, -1.2], [4, 3, 0.5]],
+    forks: [{ at: 0.329, len: 320, side: 1 }, { at: 0.814, len: 310, side: 1 }],
     theme: {
       kind: 'pass', skyTop: '#0b2140', skyMid: '#23507a', skyLow: '#7fb3bd', fog: '#4f8096', fogNear: 40, fogFar: 400,
       sun: { dir: [0.35, 0.42, 0.8], color: '#f2fbff', size: 0.045 }, stars: 260,
@@ -44,6 +49,7 @@ export const TRACKS = [
     id: 'desert', name: 'Dry Lake', place: 'Desert highway', time: '04:40', scale: 1.0, laps: 2,
     points: [[0, 0], [0, 300], [90, 450], [260, 480], [390, 370], [540, 340], [680, 420], [815, 340], [805, 165], [650, 80], [565, -70], [390, -140], [240, -70], [110, -140], [20, -115]],
     baseY: 4, hills: [[4.5, 2, 1], [1.6, 5, 0]],
+    forks: [{ at: 0.277, len: 380, side: 1 }, { at: 0.692, len: 310, side: 1 }],
     theme: {
       kind: 'desert', skyTop: '#1f3a78', skyMid: '#4fa0a8', skyLow: '#ffc9a0', fog: '#c79a98', fogNear: 160, fogFar: 820,
       sun: null, stars: 80,
@@ -57,6 +63,7 @@ export const TRACKS = [
     id: 'causeway', name: 'Sunrise Causeway', place: 'Coast', time: '06:08', scale: 1.0, laps: 3,
     points: [[0, 0], [0, 240], [-70, 360], [-35, 500], [100, 540], [220, 460], [220, 325], [310, 230], [440, 255], [560, 350], [700, 315], [735, 175], [640, 65], [490, 55], [390, -40], [415, -180], [320, -280], [185, -250], [125, -140], [30, -125]],
     baseY: 5, hills: [[2.6, 2, 0]],
+    forks: [{ at: 0.359, len: 310, side: -1 }, { at: 0.635, len: 380, side: 1 }],
     theme: {
       kind: 'coast', skyTop: '#3d8fd0', skyMid: '#ffb0a0', skyLow: '#ffe6a0', fog: '#ffcaa8', fogNear: 180, fogFar: 900,
       sun: { dir: [0.25, 0.13, 0.95], color: '#fffbe6', size: 0.07 }, stars: 0,

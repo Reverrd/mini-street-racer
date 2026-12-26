@@ -54,25 +54,12 @@ export function glowTexture() {
   }));
 }
 
-// Small equirectangular "environment" so car paint picks up the sky.
-export function envTexture(top, mid, low, ground, strips = false) {
-  const t = canvasTexture(256, 128, (g, w, h) => {
-    const sky = g.createLinearGradient(0, 0, 0, h);
-    sky.addColorStop(0, top); sky.addColorStop(0.36, mid); sky.addColorStop(0.5, low);
-    sky.addColorStop(0.505, ground); sky.addColorStop(1, ground);
-    g.fillStyle = sky; g.fillRect(0, 0, w, h);
-    if (strips) { g.fillStyle = '#fff'; for (let i = 0; i < 4; i++) g.fillRect(i * 64 + 14, 18, 36, 7); }
-  });
-  t.mapping = THREE.EquirectangularReflectionMapping;
-  return t;
-}
-
 export function disposeTree(root) {
   root.traverse((o) => {
     if (o.geometry && !o.geometry.userData.shared) o.geometry.dispose();
     for (const m of [].concat(o.material || [])) {
       if (m.userData.shared) continue;
-      for (const k of ['map', 'emissiveMap', 'envMap']) if (m[k] && m[k] !== glow) m[k].dispose();
+      for (const k of ['map', 'emissiveMap', 'normalMap', 'roughnessMap']) if (m[k] && m[k] !== glow && !m[k].userData.shared) m[k].dispose();
       m.dispose();
     }
     if (o.isInstancedMesh) o.dispose();

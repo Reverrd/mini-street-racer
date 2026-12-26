@@ -7,6 +7,7 @@ import { LEVELS } from '../src/data/story.js';
 import { CARS } from '../src/data/cars.js';
 import { cleanSave } from '../src/core/save.js';
 
+const SEED = +(process.argv[2] || 7); // which roadblocks appear
 let failed = 0;
 const check = (ok, msg) => { if (!ok) { failed++; console.log('  FAIL', msg); } };
 
@@ -27,13 +28,13 @@ for (const def of TRACKS) {
 
 function run(level, carId, skill) {
   const L = LEVELS[level], def = trackById(L.track);
-  const race = new Race({ track: def, laps: def.laps, playerCar: carId, rivals: L.rivals, need: L.need, ease: L.ease });
+  const race = new Race({ seed: SEED, track: def, laps: def.laps, playerCar: carId, rivals: L.rivals, need: L.need, ease: L.ease });
   let walls = 0, off = 0, steps = 0;
   while (race.state !== 'finished' && race.time < 400) {
     race.step(1 / 60, autopilot(race.player, race.track, skill));
     for (const e of race.events) if (e.type === 'wall') walls++;
     race.events.length = 0; steps++;
-    if (Math.abs(race.player.lat) > ROAD_HALF) off++;
+    if (race.player.offroad) off++;
     check(Number.isFinite(race.player.x), 'player position is a number');
   }
   check(race.state === 'finished', `level ${level + 1} ${carId} did not finish`);

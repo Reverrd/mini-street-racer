@@ -5,11 +5,14 @@ import { carById } from '../data/cars.js';
 
 const COUNTDOWN = 3.6;
 const HALF_LEN = 2.1, HALF_WID = 1.0;
+export const GAP = 4.6; // a roadblock covers the road up to here; past it there is just room for one car
+const ROLL = 1.35, WRECKED = 3.6; // seconds spent tumbling, and until a tipped car is back on its wheels
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const damp = (rate, dt) => 1 - Math.exp(-rate * dt);
 
 export class Race {
   // opts: { track (def), laps, playerCar, rivals: [[name, carId, paint, skill]], need, ease }
+  // seed: fixes the roadblocks, for tests. Otherwise every race is different.
   // ease 0..1: how forgiving rivals are. They wait more when ahead, chase less when passed, and make room.
   constructor(opts) {
     this.opts = opts;
@@ -22,6 +25,8 @@ export class Race {
     this.state = 'countdown';
     this.beep = 4;
     this.events = [];
+    this.seed = opts.seed ?? Math.floor(Math.random() * 1e9);
+    if (!opts.lesson) for (const f of this.track.forks) this.block(f);
     this.cars = [];
     const grid = opts.rivals.length + 1;
     opts.rivals.forEach((r, i) => this.cars.push(this.makeCar(r[1], r[2], r[0], grid - 2 - i, r[3])));
@@ -40,8 +45,26 @@ export class Race {
       vx: 0, vz: 0, speed: 0, slip: 0, steer: 0, idx: null, s: this.track.wrap(s), lat, latV: 0,
       progress: s, lap: 1, lapStart: 0, bestLap: null, place: slot + 1, finish: null,
       boost: 0.6, boosting: false, spent: false, drifting: false, driftRun: 0, driftScore: 0, braking: false,
-      offroad: false, wrongWay: 0, bump: 0, lane: lat, seed: (slot * 0.37 + 0.2) % 1,
+      offroad: false, wrongWay: 0, bump: 0, lane: lat, take: [], near: [], side: false, mid: 0, roll: 0, air: 0, flip: null, ghost: 0, seed: (slot * 0.37 + 0.2) % 1,
     };
+  }
+
+  rand() { this.seed = (Math.imul(this.seed, 1664525) + 1013904223) >>> 0; return this.seed / 4294967296; }
+
+  // Close one of the two roads at a fork, or now and then neither.
+  block(f) {
+    const n = this.rand(); f.blocked = n < 0.46 ? 'main' : n < 0.92 ? 'side' : null;
+    f.gap = this.rand() < 0.5 ? -1 : 1; f.smashed = false; f.ver++;
+  }
+
+  // Cars pick a road shortly before each fork. Once the player is well past, it is set up afresh for the next lap.
+  forks(c) {
+    for (const f of this.track.forks) {
+      const d = this.track.wrap(f.s0 - c.s), near = d < 170;
+      if (near && !c.near[f.k]) { c.take[f.k] = f.blocked ? f.blocked === 'main' : !this.opts.lesson && (c.seed * 7 + c.lap * 0.61) % 1 > 0.5; if (c.isPlayer && !this.opts.lesson && c.finish == null) this.emit('fork', { f }); }
+      c.near[f.k] = near;
+      if (c.isPlayer && !this.opts.lesson) { const past = this.track.wrap(c.s - f.s1); if (past < 90) f.used = true; else if (f.used && past < 300) { f.used = false; this.block(f); } }
+    }
   }
 
   emit(type, data) { this.events.push({ type, ...data }); }
@@ -58,7 +81,8 @@ export class Race {
     const p = this.player;
     if (p.finish == null) this.drive(p, input, dt);
     else this.drive(p, autopilot(p, this.track, 0.8), dt);
-    for (const c of this.cars) if (!c.isPlayer) this.driveAI(c, dt);
+    for (const c of this.cars) if (!c.isPlayer) c.flip ? this.tumble(c, dt) : this.driveAI(c, dt);
+    for (const c of this.cars) this.forks(c);
     this.collide();
     for (const c of this.cars) this.lapCheck(c);
     this.rank();
@@ -141,13 +165,15 @@ export class Race {
     if (ds > tr.length / 2) ds -= tr.length;
     if (ds < -tr.length / 2) ds += tr.length;
     c.progress += ds;
-    c.offroad = Math.abs(c.lat) > ROAD_HALF + 0.6;
+    const lane = tr.lanes(c.s, c.lat); c.side = lane.side; c.mid = lane.mid;
+    c.offroad = !lane.open && Math.abs(c.lat - c.mid) > ROAD_HALF + 0.6;
+    if (lane.f) this.roadblock(c, lane.f, px, ds);
 
-    const road = tr.at(c.s, this._t || (this._t = {}));
+    const road = tr.route(c.s, c.side, this._t || (this._t = {}));
     // Barrier
-    const over = Math.abs(c.lat) - (WALL - HALF_WID);
+    const sgn = c.lat > (lane.lo + lane.hi) / 2 ? 1 : -1, over = sgn > 0 ? c.lat - (lane.hi - HALF_WID) : lane.lo + HALF_WID - c.lat;
     if (over > 0) {
-      const sgn = Math.sign(c.lat), nx = -road.tz * sgn, nz = road.tx * sgn; // outward normal
+      const nx = -road.tz * sgn, nz = road.tx * sgn; // outward normal
       c.x -= nx * over; c.z -= nz * over; c.lat -= sgn * over;
       const vn = c.vx * nx + c.vz * nz;
       if (vn > 0) {
@@ -165,6 +191,15 @@ export class Race {
     c.scrape = Math.max(0, (c.scrape || 0) - dt);
     c.y = road.y; c.grade = road.grade * Math.cos(wrapAngle(c.h - road.h));
     c.wrongWay = c.vx * road.tx + c.vz * road.tz < -4 ? c.wrongWay + dt : 0;
+  }
+
+  // Plastic barriers and cones across the road. Hitting them costs most of your speed, but never stops you.
+  roadblock(c, f, from, ds) {
+    if (!f.blocked || f.smashed || (f.blocked === 'side') !== c.side || ds <= 0 || from > f.mid || from + ds + HALF_LEN < f.mid) return;
+    if ((c.lat - c.mid) * f.gap > GAP + HALF_WID - 0.25) return; // through the gap
+    f.smashed = true; const force = Math.abs(c.speed);
+    c.vx *= 0.3; c.vz *= 0.3; if (c.drifting) this.endDrift(c, true);
+    this.emit('smash', { f, car: c, force });
   }
 
   endDrift(c, crashed) {
@@ -188,16 +223,18 @@ export class Race {
   // Put the player back on the centre line, facing forward.
   reset() {
     const c = this.player, r = this.track.at(c.s);
-    Object.assign(c, { x: r.x, z: r.z, h: r.h, lat: 0, vx: r.tx * 8, vz: r.tz * 8, drifting: false, driftRun: 0, wrongWay: 0 });
+    Object.assign(c, { x: r.x, z: r.z, h: r.h, lat: 0, vx: r.tx * 8, vz: r.tz * 8, side: false, mid: 0, drifting: false, driftRun: 0, wrongWay: 0 });
   }
 
   // ---- AI: runs in track space, so it can never get lost or stuck ----
   driveAI(c, dt) {
     if (c.parked) return this.place(c, this.player.progress - this.track.length / 2); // waiting out of sight, for the lesson
     const tr = this.track, sp = c.spec, skill = c.skill;
-    const here = tr.at(c.s, c._r || (c._r = {}));
-    const ahead = tr.at(c.s + 14 + c.speed * 0.7, c._a || (c._a = {}));
-    let want = Math.min(sp.top * (0.9 + skill * 0.09), tr.cornerSpeed(c.s, 27 * skill * skill * sp.handling, sp.brake * skill));
+    const fork = tr.forkAt(c.s), on = !!fork && !!c.take[fork.k]; c.side = on; c.mid = on ? fork.off(c.s) * fork.side : 0;
+    if (c.ghost > 0) c.ghost -= dt;
+    const here = tr.route(c.s, on, c._r || (c._r = {}));
+    const next = tr.forkAt(tr.wrap(c.s + 14 + c.speed * 0.7)), ahead = tr.route(c.s + 14 + c.speed * 0.7, !!next && !!c.take[next.k], c._a || (c._a = {}));
+    let want = Math.min(sp.top * (0.9 + skill * 0.09), tr.cornerSpeed(c.s, 27 * skill * skill * sp.handling, sp.brake * skill, 110, c.take));
     // Gentle elastic so races stay close.
     if (this.player.finish == null) {
       const gap = c.progress - this.player.progress;
@@ -213,14 +250,14 @@ export class Race {
       if (o === c) continue;
       const gap = o.progress - c.progress;
       if (gap > 0 && gap < 6 + Math.max(4, (c.speed - o.speed) * 1.6 + 8) && Math.abs(o.lat - c.lat) < 2.8) {
-        lane = o.lat + (o.lat > 0 ? -3.6 : 3.6);
+        lane = o.lat - c.mid + (o.lat - c.mid > 0 ? -3.6 : 3.6);
         if (gap < 6 && c.speed > o.speed) want = Math.min(want, o.speed + 1);
       }
     }
     // Forgiving rivals move over and ease off when the player is right behind them
     const p = this.player, close = c.progress - p.progress;
     if (this.ease && p.finish == null && close > 0 && close < 24 && p.speed > 12) {
-      if (Math.abs(p.lat - c.lat) < 3.4) lane = p.lat > 0 ? p.lat - 4.6 : p.lat + 4.6;
+      if (Math.abs(p.lat - c.lat) < 3.4) lane = p.lat - c.mid > 0 ? p.lat - c.mid - 4.6 : p.lat - c.mid + 4.6;
       want *= 1 - 0.12 * this.ease;
     }
     lane = clamp(lane, -6.6, 6.6);
@@ -229,15 +266,12 @@ export class Race {
     else c.speed -= Math.min(c.speed - want, sp.brake * dt);
     c.speed = Math.max(0, c.speed);
 
-    const desired = clamp((lane - c.lat) * 1.3, -7, 7) * Math.min(1, c.speed / 14);
+    let rel = c.lat - c.mid; const desired = clamp((lane - rel) * 1.3, -7, 7) * Math.min(1, c.speed / 14);
     c.latV += (desired - c.latV) * damp(4, dt);
-    c.lat += c.latV * dt;
-    if (Math.abs(c.lat) > WALL - 1.2) { c.lat = Math.sign(c.lat) * (WALL - 1.2); c.latV *= -0.3; }
-    const ds = (c.speed * dt) / clamp(1 - c.lat * here.curv, 0.6, 1.4);
-    c.progress += ds;
-    c.s = tr.wrap(c.s + ds);
-    const r = tr.at(c.s, c._r);
-    c.x = r.x - r.tz * c.lat; c.z = r.z + r.tx * c.lat; c.y = r.y; c.grade = r.grade;
+    rel += c.latV * dt;
+    if (Math.abs(rel) > WALL - 1.2) { rel = Math.sign(rel) * (WALL - 1.2); c.latV *= -0.3; }
+    this.advance(c, rel, on, here, dt);
+    const r = tr.route(c.s, c.side, c._r); c.grade = r.grade;
     const yaw = -Math.atan2(c.latV, Math.max(8, c.speed));
     const slide = clamp(r.curv * c.speed * 0.16, -0.22, 0.22); // a bit of attitude in corners
     c.h = r.h + yaw - slide;
@@ -246,16 +280,45 @@ export class Race {
     c.vx = Math.sin(r.h) * c.speed; c.vz = Math.cos(r.h) * c.speed;
   }
 
+  // Move a rival along its road, `rel` metres right of that road's centre.
+  advance(c, rel, on, here, dt) {
+    const tr = this.track, ds = (c.speed * dt) / clamp((here.len || 1) - rel * here.curv, 0.4, 1.6);
+    c.progress += ds; c.s = tr.wrap(c.s + ds);
+    const f = on && tr.forkAt(c.s); c.side = !!f; c.mid = f ? f.off(c.s) * f.side : 0; c.lat = c.mid + rel;
+    const m = tr.at(c.s, this._m || (this._m = {})); c.x = m.x - m.tz * c.lat; c.z = m.z + m.tx * c.lat; c.y = m.y;
+  }
+
+  // ---- a rival knocked over: rolls away from the hit, lands on its roof, then is put back on its wheels ----
+  tip(c, dir, force) {
+    c.flip = { t: 0, dir, turn: Math.PI * (c.speed > 34 ? 3 : 1), v: 4 + Math.min(5, force * 0.35) }; c.braking = false; c.drifting = false;
+    this.emit('flip', { car: c, dir, force });
+  }
+
+  tumble(c, dt) {
+    const F = c.flip, tr = this.track, r = tr.route(c.s, c.side, c._r || (c._r = {})), t = (F.t += dt), k = Math.min(1, t / ROLL);
+    c.speed = Math.max(0, c.speed - (k < 1 ? 13 : 20) * dt); F.v *= Math.exp(-1.5 * dt);
+    this.advance(c, clamp(c.lat - c.mid + F.dir * F.v * dt * (c.speed > 1 ? 1 : 0), 1.6 - WALL, WALL - 1.6), c.side, r, dt);
+    c.roll = F.dir * F.turn * (1 - (1 - k) ** 1.7); c.air = 0.85 * Math.abs(Math.sin(k * Math.PI * 2)) * (1 - k); // two shrinking hops
+    c.h = r.h - F.dir * 0.7 * k; c.slip = 0; c.latV = 0; c.vx = Math.sin(r.h) * c.speed; c.vz = Math.cos(r.h) * c.speed; c.grade = r.grade;
+    if (t > WRECKED) { c.flip = null; c.roll = c.air = 0; c.speed = 7; c.ghost = 2; c.h = r.h; this.emit('righted', { car: c }); }
+  }
+
   collide() {
-    const cars = this.cars, L = this.track.length;
+    const cars = this.cars, tr = this.track, L = tr.length;
     for (let i = 0; i < cars.length; i++) for (let j = i + 1; j < cars.length; j++) {
       const a = cars[i], b = cars[j];
+      if (a.flip || b.flip || a.ghost > 0 || b.ghost > 0) continue; // nobody gets caught up in someone else's crash
       let ds = b.s - a.s;
       if (ds > L / 2) ds -= L; else if (ds < -L / 2) ds += L;
       const dl = b.lat - a.lat;
       const ps = HALF_LEN * 2 - Math.abs(ds), pl = HALF_WID * 2 - Math.abs(dl);
       if (ps <= 0 || pl <= 0) continue;
       const player = a.isPlayer || b.isPlayer;
+      if (player && !this.opts.lesson && this.state === 'racing' && this.time > 5) { // hard enough, and the rival goes over (not in the crush off the line)
+        const p = a.isPlayer ? a : b, c = a.isPlayer ? b : a, dir = Math.sign(c.lat - p.lat) || 1, r = tr.route(p.s, p.side, this._t || (this._t = {}));
+        const swipe = (p.vx * -r.tz + p.vz * r.tx) * dir, ram = p.progress < c.progress ? p.speed - c.speed : 0;
+        if (p.speed > 16 && (swipe > 6.2 || ram > (p.boosting ? 10 : 17))) { this.tip(c, dir, Math.max(swipe, ram)); this.shove(p, 0, 0, -p.speed * 0.06, -dir * 2); p.boost = Math.min(1, p.boost + 0.25); continue; }
+      }
       if (pl / HALF_WID < ps / HALF_LEN) {
         const sg = Math.sign(dl) || 1;
         this.shove(a, 0, -sg * pl * 0.5, 0, -sg * 3);
@@ -274,7 +337,7 @@ export class Race {
 
   shove(c, ds, dl, dv, dlv) {
     if (c.isPlayer) {
-      const r = this.track.at(c.s, this._t || (this._t = {}));
+      const r = this.track.route(c.s, c.side, this._t || (this._t = {}));
       c.x += r.tx * ds - r.tz * dl; c.z += r.tz * ds + r.tx * dl;
       c.lat += dl; // s and progress catch up on the next projection
       c.vx += r.tx * dv - r.tz * dlv; c.vz += r.tz * dv + r.tx * dlv;
@@ -326,11 +389,11 @@ export class Race {
 
 // Simple driver used for the cool-down lap and the automated balance tests.
 export function autopilot(c, track, skill) {
-  const look = track.at(c.s + 9 + c.speed * 0.42);
+  const s = track.wrap(c.s + 9 + c.speed * 0.42), f = track.forkAt(s), look = track.route(s, !!f && !!c.take?.[f.k]);
   const lane = clamp(look.curv * 300, -4, 4);
   const dx = look.x - look.tz * lane - c.x, dz = look.z + look.tx * lane - c.z;
   const err = wrapAngle(Math.atan2(dx, dz) - c.h);
-  const vmax = track.cornerSpeed(c.s, 30 * skill * c.spec.handling, c.spec.brake * skill);
+  const vmax = track.cornerSpeed(c.s, 30 * skill * c.spec.handling, c.spec.brake * skill, 110, c.take);
   return {
     steer: clamp(-err * 3.2, -1, 1),
     throttle: c.speed < vmax ? 1 : 0,

@@ -2,9 +2,10 @@
 import { Race, autopilot } from '../src/game/race.js';
 import { TRACKS, trackById } from '../src/data/tracks.js';
 import { DIFFICULTY, QUICK_RIVALS, LEVELS } from '../src/data/story.js';
+const SEED = +(process.argv[2] || 7); // which roadblocks appear
 let bad = 0;
 function drive(opts, beginner) {
-  const r = new Race({ playerCar: 'pip', need: { place: 1 }, ...opts }), late = Array(beginner ? 14 : 8).fill(0);
+  const r = new Race({ seed: SEED, playerCar: 'pip', need: { place: 1 }, ...opts }), late = Array(beginner ? 14 : 8).fill(0);
   let key = 0;
   while (r.state !== 'finished' && r.time < 300) {
     const a = autopilot(r.player, r.track, beginner ? 0.75 : 0.88);

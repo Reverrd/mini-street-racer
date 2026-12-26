@@ -1,0 +1,60 @@
+// Loads pictures and models once, shares them, and carries on with a plain stand-in when a file is missing.
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { SURFACE, FACADE, PROP, NEEDS, SKY, VEHICLE } from '../data/visualAssets.js';
+
+const base = `${import.meta.env.BASE_URL}assets/`, texLoader = new THREE.TextureLoader(), gltf = new GLTFLoader();
+const texs = new Map(), models = new Map(), warned = new Set();
+const warn = (p) => { if (!warned.has(p)) { warned.add(p); console.warn(`Missing or unreadable file: public/assets/${p}. Using a plain stand-in.`); } };
+
+function solid(r, g, b, srgb) {
+  const t = new THREE.DataTexture(new Uint8Array([r, g, b, 255]), 1, 1);
+  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  t.userData.shared = true; t.needsUpdate = true; return t;
+}
+const PLAIN = { color: [128, 124, 120, true], normal: [128, 128, 255], orm: [255, 200, 0], light: [0, 0, 0, true] };
+
+export function texture(path, { srgb = false, repeat = true, aniso = 4, kind = 'color' } = {}) {
+  if (!texs.has(path)) texs.set(path, new Promise((done) => texLoader.load(base + path, (t) => {
+    if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+    if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.userData.shared = true; done(t);
+  }, undefined, () => { warn(path); done(solid(...PLAIN[kind])); })));
+  return texs.get(path).then((t) => { if (t.anisotropy !== aniso) { t.anisotropy = aniso; t.needsUpdate = !!t.image; } return t; });
+}
+
+async function set(path, aniso, extra = []) {
+  const kinds = ['color', 'normal', 'orm', ...extra];
+  return Object.fromEntries(await Promise.all(kinds.map(async (k) => [k, await texture(`${path}-${k}.webp`, { srgb: k === 'color' || k === 'light', aniso, kind: k })])));
+}
+
+export function model(path) {
+  if (!models.has(path)) models.set(path, new Promise((done) => gltf.load(base + path, (g) => {
+    g.scene.updateMatrixWorld(true);
+    g.scene.traverse((o) => {
+      if (o.geometry) { // files may store compact whole numbers; the game moves and merges shapes, which needs real ones
+        const A = o.geometry.attributes, wide = new Map();
+        for (const k of Object.keys(A)) if (!(A[k].array instanceof Float32Array) || A[k].isInterleavedBufferAttribute) {
+          const a = A[k], n = a.itemSize, f = new Float32Array(a.count * n); if (!wide.has(a)) { for (let i = 0; i < a.count; i++) for (let c = 0; c < n; c++) f[i * n + c] = a.getComponent(i, c); wide.set(a, new THREE.BufferAttribute(f, n)); }
+          o.geometry.setAttribute(k, wide.get(a));
+        }
+        o.geometry.userData.shared = true;
+      }
+      for (const m of [].concat(o.material || [])) m.userData.shared = true; });
+    done(g.scene);
+  }, undefined, () => { warn(path); done(null); })));
+  return models.get(path);
+}
+
+export const vehicle = async (id) => (await model(VEHICLE(id))) || (id === 'pip' ? null : model(VEHICLE('pip')));
+
+export async function trackAssets(kind, q, onStep = () => {}) {
+  const need = NEEDS[kind], out = { surface: {}, facade: {}, prop: {} }, jobs = [];
+  jobs.push(texture(SKY[kind], { srgb: true, aniso: 1 }).then((t) => { t.wrapT = THREE.ClampToEdgeWrapping; t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; out.sky = t; }));
+  for (const n of need.surface) jobs.push(set(SURFACE[n], q.aniso).then((s) => { out.surface[n] = s; }));
+  for (const n of need.facade) jobs.push(set(FACADE[n], q.aniso, ['light']).then((s) => { out.facade[n] = s; }));
+  for (const n of need.prop) jobs.push(model(PROP[n]).then((m) => { out.prop[n] = m; }));
+  let n = 0; for (const j of jobs) j.then(() => onStep(++n / jobs.length));
+  await Promise.all(jobs);
+  return out;
+}

@@ -3,7 +3,9 @@
 // curv > 0 bends right.
 export const ROAD_HALF = 8;
 export const WALL = 10.6;
+export const ISLAND = WALL + 0.7; // half the distance between two roads once a wall fits on both
 const STEP = 4;
+const soft = (t) => t * t * t * (t * (t * 6 - 15) + 10);
 
 function catmull(p0, p1, p2, p3, t) {
   const t2 = t * t, t3 = t2 * t;
@@ -73,6 +75,38 @@ export class Track {
       }
       S[i].curv = c;
     }
+    this.forks = (def.forks || []).map((f, k) => this.fork(f, k));
+  }
+
+  // A second road that leaves the main one, runs beside it and joins again. It shares the main road's
+  // distances: at distance s its centre sits `off(s)` metres to the side. Laps and places just work.
+  fork({ at, len, side, wide = 30, ease = 130 }, k) {
+    const n = this.n, a = Math.round((at * this.length) / this.step), count = Math.round(len / this.step), f = { k, side, wide, i0: a, s0: a * this.step, s1: (a + count) * this.step, pts: [], blocked: null, gap: 1, smashed: false, ver: 0 };
+    f.off = (s) => { const d = Math.min(s - f.s0, f.s1 - s); return d <= 0 ? 0 : wide * soft(Math.min(1, d / ease)); };
+    f.mid = (f.s0 + f.s1) / 2;
+    const P = f.pts; for (let i = 0; i <= count; i++) { const m = this.samples[(a + i) % n], o = f.off((a + i) * this.step) * side; P.push({ off: o, x: m.x - m.tz * o, z: m.z + m.tx * o, y: m.y }); }
+    P.forEach((p, i) => { const u = P[Math.max(0, i - 1)], v = P[Math.min(count, i + 1)], d = Math.hypot(v.x - u.x, v.z - u.z); p.tx = (v.x - u.x) / d; p.tz = (v.z - u.z) / d; p.h = Math.atan2(p.tx, p.tz); p.grade = (v.y - u.y) / d; p.len = d / ((Math.min(count, i + 1) - Math.max(0, i - 1)) * this.step); });
+    P.forEach((p, i) => { let c = 0, w = 0; for (let j = -1; j <= 1; j++) { const u = P[i + j - 1], v = P[i + j + 1]; if (u && v) { c -= wrapAngle(v.h - u.h) / (Math.hypot(P[i + j].x - u.x, P[i + j].z - u.z) + Math.hypot(v.x - P[i + j].x, v.z - P[i + j].z)); w++; } } p.curv = w ? c / w : 0; });
+    P[0].curv = this.samples[a % n].curv; P[count].curv = this.samples[(a + count) % n].curv;
+    return f;
+  }
+
+  forkAt(s) { for (const f of this.forks) if (s > f.s0 && s < f.s1) return f; return null; }
+
+  // Like at(), but along the side road when `side` is true and there is one here.
+  route(s, side, out = {}) {
+    s = this.wrap(s); const f = side && this.forkAt(s); if (!f) return this.at(s, out);
+    const g = (s - f.s0) / this.step, i = Math.min(f.pts.length - 2, Math.floor(g)), t = g - i, a = f.pts[i], b = f.pts[i + 1];
+    for (const k of ['x', 'z', 'y', 'tx', 'tz', 'curv', 'grade', 'len']) out[k] = a[k] + (b[k] - a[k]) * t;
+    out.h = Math.atan2(out.tx, out.tz); return out;
+  }
+
+  // What is under a car: which road it is on, that road's centre, and the walls either side.
+  // The roads share one wide opening until there is room for an island between them.
+  lanes(s, lat) {
+    const f = this.forkAt(s); if (!f) return { f: null, side: false, mid: 0, lo: -WALL, hi: WALL, open: false };
+    const o = f.off(s), m = lat * f.side, side = m > o / 2, split = o / 2 > ISLAND, lo = split && side ? o - WALL : -WALL, hi = split && !side ? WALL : o + WALL;
+    return { f, side, mid: side ? o * f.side : 0, lo: f.side > 0 ? lo : -hi, hi: f.side > 0 ? hi : -lo, open: !split && m > 0 && m < o + ROAD_HALF, split };
   }
 
   wrap(s) { return ((s % this.length) + this.length) % this.length; }
@@ -109,10 +143,10 @@ export class Track {
   }
 
   // Highest speed that still makes every corner in the next stretch.
-  cornerSpeed(s, grip, brake, reach = 110) {
+  cornerSpeed(s, grip, brake, reach = 110, take = null) {
     let v = 200;
     for (let d = 0; d < reach; d += 6) {
-      const k = Math.abs(this.samples[Math.floor(this.wrap(s + d) / this.step) % this.n].curv);
+      const q = this.wrap(s + d), f = take && this.forkAt(q), k = Math.abs(f && take[f.k] ? f.pts[Math.floor((q - f.s0) / this.step)].curv : this.samples[Math.floor(q / this.step) % this.n].curv);
       if (k > 0.002) v = Math.min(v, Math.sqrt(grip / k + 2 * brake * 0.6 * d));
     }
     return v;

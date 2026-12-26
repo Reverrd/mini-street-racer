@@ -3,7 +3,9 @@ import { formatTime } from '../game/race.js';
 import { trackMap, ICON } from './art.js';
 
 const ORD = ['', '1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th'];
-const CIRC = 2 * Math.PI * 52 * 0.75;
+const ARC = 2 * Math.PI * 52 * (240 / 360), RED = 7000, MAX = 8000; // rev dial: 240 degrees, 0 to 8,000
+const at = (rpm, r) => { const a = ((150 + (rpm / MAX) * 240) * Math.PI) / 180; return [60 + Math.cos(a) * r, 60 + Math.sin(a) * r].map((n) => n.toFixed(1)); };
+const DIAL = Array.from({ length: 17 }, (_, i) => { const v = i * 500, big = i % 2 === 0, [a, b] = at(v, big ? 42 : 44.5), [c, d] = at(v, 47.5), [x, y] = at(v, 36.5); return `<path d="M${a} ${b}L${c} ${d}" class="${v >= RED ? 'tk red' : 'tk'}${big ? ' lg' : ''}"/>${big ? `<text x="${x}" y="${y}">${i / 2}</text>` : ''}`; }).join('');
 
 export class Hud {
   constructor(root, input) {
@@ -12,16 +14,18 @@ export class Hud {
       <div class="h-pos"><b data-k="place"></b><span data-k="of"></span><span class="h-lap" data-k="lap"></span></div>
       <div class="h-time"><b data-k="time"></b><span data-k="goal"></span></div>
       <div class="h-side"><button class="h-pause" data-act="pause" aria-label="Pause">${ICON.pause}</button>
-        <svg class="h-map" viewBox="-60 -60 120 120" aria-hidden="true"><path class="m-road"/><g class="m-dots"></g></svg></div>
+        <button class="h-pause" data-act="camera" aria-label="Change camera">${ICON.camera}</button><svg class="h-map" viewBox="-60 -60 120 120" aria-hidden="true"><path class="m-road"/><g class="m-shut"></g><g class="m-dots"></g></svg></div>
       <div class="h-speed"><svg viewBox="0 0 120 120" aria-hidden="true">
-          <circle cx="60" cy="60" r="52" class="arc-bg" stroke-dasharray="${CIRC} 999" transform="rotate(135 60 60)"/>
-          <circle cx="60" cy="60" r="52" class="arc" transform="rotate(135 60 60)"/></svg>
-        <b data-k="speed"></b><span data-k="unit"></span></div>
+          <circle cx="60" cy="60" r="52" class="arc-bg" stroke-dasharray="${ARC} 999" transform="rotate(150 60 60)"/>
+          <circle cx="60" cy="60" r="52" class="arc-red" stroke-dasharray="${ARC / 8} 999" transform="rotate(${150 + 210} 60 60)"/>
+          <circle cx="60" cy="60" r="52" class="arc" transform="rotate(150 60 60)"/>${DIAL}</svg>
+        <i class="gear" data-k="gear" aria-label="Gear"></i><b data-k="speed"></b><span data-k="unit"></span></div>
       <div class="h-boost"><i></i><span>Boost</span></div>
       <div class="h-drift" data-k="drift"></div>
       <div class="h-msg" aria-live="polite"></div>
       <div class="h-big"></div>
       <div class="h-teach" aria-live="polite"><p></p><ol aria-hidden="true"></ol></div>
+      <svg class="h-wheel" viewBox="-50 -50 100 100" aria-hidden="true"><g><circle r="42"/><path d="M-42 -3H-13M42 -3H13M0 13V42"/><circle r="13" class="hub"/><path d="M-7 -42H7" class="top"/></g></svg>
       <div class="controls">
         <div class="pad" role="group" aria-label="Steering"><span>${ICON.left}</span><i class="knob"></i><span>${ICON.right}</span></div>
         <div class="pedals">
@@ -32,9 +36,10 @@ export class Hud {
       </div>`;
     this.el = {}; this.last = {};
     root.querySelectorAll('[data-k]').forEach((n) => { this.el[n.dataset.k] = n; });
-    this.arc = root.querySelector('.arc'); this.boost = root.querySelector('.h-boost'); this.fill = this.boost.querySelector('i');
+    this.arc = root.querySelector('.arc'); this.dial = root.querySelector('.h-speed'); this.boost = root.querySelector('.h-boost'); this.fill = this.boost.querySelector('i');
     this.msg = root.querySelector('.h-msg'); this.big = root.querySelector('.h-big');
-    this.dots = root.querySelector('.m-dots'); this.path = root.querySelector('.m-road');
+    this.shut = root.querySelector('.m-shut'); this.dots = root.querySelector('.m-dots'); this.path = root.querySelector('.m-road');
+    this.wheel = root.querySelector('.h-wheel g');
     this.panel = root.querySelector('.h-teach');
     this.boostBtn = root.querySelector('.pedal.boost');
     input.bindPad(root.querySelector('.pad'));
@@ -53,9 +58,9 @@ export class Hud {
 
   start(race, units, autoGas) {
     this.root.classList.toggle('lesson', !!race.opts.lesson); this.root.dataset.teach = '';
-    this.last = {}; this.units = units; this.top = 82; this.map = trackMap(race.track.def);
+    this.last = {}; this.units = units; this.map = trackMap(race.track.def);
     this.path.setAttribute('d', this.map.d);
-    this.dots.innerHTML = race.cars.map((c) => `<circle r="${c.isPlayer ? 6.5 : 4.5}" fill="${c.isPlayer ? '#ffc21a' : c.paint}" stroke="#1c1b3a" stroke-width="1.6"/>`).join('');
+    this.dots.innerHTML = race.cars.map((c) => `<circle r="${c.isPlayer ? 6.5 : 4.5}" fill="${c.isPlayer ? '#ffc21a' : c.paint}" stroke="#0c0e12" stroke-width="1.6"/>`).join('');
     this.dot = [...this.dots.children];
     this.msg.className = 'h-msg'; this.big.className = 'h-big'; this.big.textContent = '';
     this.root.classList.toggle('autogas', autoGas);
@@ -68,7 +73,7 @@ export class Hud {
 
   set(k, v) { if (this.last[k] !== v) { this.last[k] = v; this.el[k].textContent = v; } }
 
-  update(race) {
+  update(race, box) {
     const p = race.player, mph = this.units === 'mph';
     this.set('place', ORD[p.place]); this.set('of', `of ${race.cars.length}`);
     this.set('lap', `Lap ${p.lap}/${race.laps}`);
@@ -79,23 +84,35 @@ export class Hud {
     if (this.last.late !== late) { this.last.late = late; this.el.time.parentNode.classList.toggle('late', late); }
     const v = Math.abs(p.speed);
     this.set('speed', String(Math.round(v * (mph ? 2.237 : 3.6)))); this.set('unit', mph ? 'mph' : 'km/h');
-    const a = Math.round(Math.min(1, v / this.top) * CIRC);
-    if (this.last.arc !== a) { this.last.arc = a; this.arc.setAttribute('stroke-dasharray', `${a} 999`); }
+    const rpm = box?.rpm ?? 900, a = Math.round(Math.min(1, rpm / MAX) * ARC * 2) / 2;
+    if (this.last.arc !== a) { this.last.arc = a; this.arc.setAttribute('stroke-dasharray', `${a} 999`); this.dial.style.setProperty('--rpm', (rpm / MAX).toFixed(2)); }
+    this.set('gear', String(box?.gear ?? 'N'));
+    const hot = rpm > RED; if (this.last.hot !== hot) { this.last.hot = hot; this.root.classList.toggle('hot', hot); }
     const b = Math.round(p.boost * 100);
     if (this.last.b !== b) { this.last.b = b; this.fill.style.transform = `scaleX(${b / 100})`; this.boostBtn.style.setProperty('--fill', `${b}%`); }
     if (this.last.bo !== p.boosting) { this.last.bo = p.boosting; this.root.classList.toggle('boosting', p.boosting); }
     const run = p.drifting ? Math.round(p.driftRun / 10) * 10 : 0;
     this.set('drift', run >= 50 ? `Drift ${run}` : '');
+    const ver = race.track.forks.map((f) => `${f.ver}${f.smashed}`).join();
+    if (this.last.ver !== ver) { this.last.ver = ver; this.shut.innerHTML = race.track.forks.filter((f) => f.blocked && !f.smashed).map((f) => { const p = race.track.route(f.mid, f.blocked === 'side'), [x, y] = this.map.map(p.x, p.z); return `<path d="M${(x - 5).toFixed(1)} ${(y - 5).toFixed(1)}l10 10m0 -10l-10 10"/>`; }).join(''); }
     race.cars.forEach((c, i) => { const [x, y] = this.map.map(c.x, c.z); this.dot[i].setAttribute('transform', `translate(${x.toFixed(1)} ${y.toFixed(1)})`); });
     const wrong = p.wrongWay > 1.2;
     if (this.last.ww !== wrong) { this.last.ww = wrong; if (wrong) this.say('Wrong way', true); else this.msg.classList.remove('show'); }
   }
 
-  say(text, hold) {
-    this.msg.textContent = text; this.msg.className = 'h-msg'; void this.msg.offsetWidth;
+  // The on-screen steering wheel, for mouse and tilt
+  steer(input) {
+    const mode = input.mouseOn ? 'mousing' : input.tiltOn ? 'tilting' : '';
+    if (this.mode !== mode) { this.mode = mode; for (const k of ['mousing', 'tilting']) this.root.classList.toggle(k, k === mode); }
+    const a = Math.round(input.wheel * 95);
+    if (mode && this.last.wheel !== a) { this.last.wheel = a; this.wheel.setAttribute('transform', `rotate(${a})`); }
+  }
+
+  say(text, hold, sec = 1.5, kind = '') {
+    this.msg.textContent = text; this.msg.className = `h-msg ${kind}`; void this.msg.offsetWidth;
     this.msg.classList.add('show');
     clearTimeout(this.t);
-    if (!hold) this.t = setTimeout(() => this.msg.classList.remove('show'), 1500);
+    if (!hold) this.t = setTimeout(() => this.msg.classList.remove('show'), sec * 1000);
   }
 
   shout(text) { this.big.textContent = text; this.big.className = 'h-big'; void this.big.offsetWidth; this.big.classList.add('pop'); }

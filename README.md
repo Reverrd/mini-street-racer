@@ -9,33 +9,39 @@ npm install
 npm run dev      # play on this computer
 npm run phone    # also prints an address to open on a phone on the same Wi-Fi
 npm run build    # static files in dist/, ready for any web host
-npm test         # headless race simulations: track sanity, difficulty, save repair
+npm test         # whole races without a screen, plus sound, offline and split-road checks
 ```
 
 ## Controls
 
 | | Keyboard | Touch |
 |---|---|---|
-| Steer | A/D or left/right | Slide on the left pad; further out turns harder |
+| Steer | A/D or left/right, or the mouse | Slide on the left pad, or tilt the phone |
 | Gas | W or up | Gas |
 | Brake, reverse | S or down | Brake |
 | Boost | Space, Shift or E | Boost |
+| Change camera | C | Camera button |
 | Pause / back on track | Esc or P / R | Pause button |
 
 Brake while turning to start a drift, then hold the turn on the gas. Boost refills slowly as you drive, and much faster while drifting.
 
+**Mouse steering:** choose Mouse under Settings or on the pause screen. Move the pointer left or right of the middle to steer. Left button is gas, right button is brake, wheel button is boost. The keys still work.
+
+**Tilt steering:** on a phone, choose Tilting in the same places, and allow motion access if asked. Turn the phone like a steering wheel. It needs the published (https) game: phones do not share the sensor with `npm run phone`.
+
+## Split roads and tip-overs
+
+Every track splits in two places. Roadblocks are placed at random, so usually one way is closed; the sign, a message and red crosses on the map say which, and it can change each lap. A roadblock can be smashed, at the cost of most of your speed.
+
+Swerve hard into a rival at speed, or ram one from behind much faster than it is going, to roll it over. You get 25% boost and a short slow-motion shot; the rival lands, recovers and races on. Turn the shot off under Settings, **Slow-motion crashes**.
+
 ## How it fits together
 
-- `src/data/`: cars, tracks and themes, story levels. Most tuning happens here.
-- `src/game/`: track geometry and race simulation. No rendering, so tests run it in Node.
-- `src/render/`: Three.js drawing: procedural cars, scenery, effects, the menu car park.
-- `src/ui/`: screens, HUD, styles.
-- `src/core/`: input, synthesised audio, localStorage saving.
-- `tests/`: `sim.mjs` and `drift.mjs` run in Node; `playtest.js` drives the real app from the browser console in dev.
+See [ARCHITECTURE.md](ARCHITECTURE.md). To change sounds, see [AUDIO_ASSETS.md](AUDIO_ASSETS.md); for cars, textures, skies and scenery, see [ASSETS.md](ASSETS.md).
 
-**Add a car:** add an entry to `CARS` in `src/data/cars.js`. **Add a track:** add a loop of points and a theme to `TRACKS`, then run `npm test` to check that its corners are drivable. **Add a level:** add an entry to `LEVELS` in `src/data/story.js`.
+**Add a car:** add an entry to `CARS` in `src/data/cars.js` and a model at `public/assets/models/vehicles/<id>.glb`. **Add a track:** add a loop of points and a theme to `TRACKS`, then run `npm test` to check that its corners are drivable. **Add a level:** add an entry to `LEVELS` in `src/data/story.js`.
 
-Everything visible and audible is generated in code. The typeface is Anybody (SIL Open Font License); Three.js is MIT.
+The cars, scenery, buildings and sounds were made for this game by the scripts in `tools/`. Skies and ground surfaces come from photographs by Poly Haven (CC0, free for any use). The typeface is Anybody (SIL Open Font License); Three.js is MIT.
 
 ## Driving lesson and difficulty
 
@@ -57,6 +63,19 @@ Open the game, choose **Get the app** on the main menu, and follow the steps for
 - **Safari on Mac (macOS Sonoma or newer):** File > Add to Dock
 
 Open the installed app once while online so it can save itself for offline play.
+
+## Mac and Windows installers
+
+`desktop/` wraps the built game in Electron 22, the last version that runs on Windows 7 and macOS 10.13. To make new installers:
+
+```bash
+npm run build
+```
+```bash
+cd desktop && npm install && npm run mac && npm run win
+```
+
+They appear in `desktop/out`. Raise `version` in `desktop/package.json` first, then attach both files to a new GitHub release: the download buttons in the game always point at the latest one. The desktop app does not update itself, and keeps its own saved progress. It has no paid developer certificate, so Windows and macOS show a warning the first time.
 
 ## Play online
 

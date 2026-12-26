@@ -1,0 +1,63 @@
+{
+  "name": "mini-street-racer-desktop",
+  "productName": "Mini Street Racer",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A small street-racing game",
+  "author": "Reverrd",
+  "main": "main.cjs",
+  "devDependencies": {
+    "electron": "22.3.27",
+    "electron-builder": "26.18.0"
+  },
+  "scripts": {
+    "game": "npm --prefix .. run build",
+    "mac": "electron-builder --mac dmg --universal --publish never",
+    "win": "electron-builder --win nsis --x64 --ia32 --publish never"
+  },
+  "build": {
+    "appId": "io.github.reverrd.ministreetracer",
+    "productName": "Mini Street Racer",
+    "directories": {
+      "output": "out",
+      "buildResources": "icons"
+    },
+    "files": [
+      "main.cjs",
+      "package.json",
+      {
+        "from": "../dist",
+        "to": "game",
+        "filter": [
+          "**/*",
+          "!sw.js"
+        ]
+      }
+    ],
+    "npmRebuild": false,
+    "mac": {
+      "category": "public.app-category.racing-games",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "artifactName": "Mini-Street-Racer-Mac.${ext}",
+      "minimumSystemVersion": "10.13.0"
+    },
+    "dmg": {
+      "title": "Mini Street Racer",
+      "sign": false
+    },
+    "win": {
+      "artifactName": "Mini-Street-Racer-Windows.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "artifactName": "Mini-Street-Racer-Windows.${ext}"
+    },
+    "icon": "../public/icon-512.png"
+  },
+  "repository": "https://github.com/Reverrd/mini-street-racer"
+}

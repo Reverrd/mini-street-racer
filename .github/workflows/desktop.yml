@@ -1,0 +1,75 @@
+# Builds the Mac and Windows installers, starts a race in each, and leaves a draft release to check and publish.
+# To run it: raise the version in desktop/package.json, then push a tag such as desktop-v1.0.1
+name: Desktop apps
+on:
+  push: { tags: ['desktop-v*'] }
+permissions: { contents: read }
+jobs:
+  mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: npm ci && npm run build
+      - run: npm ci && npm run mac
+        working-directory: desktop
+      - uses: actions/upload-artifact@v4
+        with: { name: mac, path: desktop/out/*.dmg, if-no-files-found: error }
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: npm ci
+      - run: npm run build
+      - run: npm ci
+        working-directory: desktop
+      - run: npm run win
+        working-directory: desktop
+      - name: Install it the way a player would, then race in it
+        shell: pwsh
+        working-directory: desktop
+        run: |
+          Start-Process -Wait out/Mini-Street-Racer-Windows.exe -ArgumentList '/S', '/D=C:\msr'
+          node smoke.mjs 'C:\msr\Mini Street Racer.exe' pictures/64-bit
+          if ($LASTEXITCODE) { exit 1 }
+          node smoke.mjs 'out/win-ia32-unpacked/Mini Street Racer.exe' pictures/32-bit
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: pictures-windows, path: desktop/pictures }
+      - uses: actions/upload-artifact@v4
+        with: { name: windows, path: desktop/out/*.exe, if-no-files-found: error }
+  try-mac:
+    needs: mac
+    strategy: { fail-fast: false, matrix: { os: [macos-latest, macos-15-intel] } }
+    runs-on: "${{ matrix.os }}"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - uses: actions/download-artifact@v4
+        with: { name: mac }
+      - name: Install it the way a player would, then race in it
+        run: |
+          hdiutil attach Mini-Street-Racer-Mac.dmg -mountpoint /tmp/msr -nobrowse
+          cp -R "/tmp/msr/Mini Street Racer.app" /Applications/
+          codesign --verify --deep --strict "/Applications/Mini Street Racer.app"
+          lipo -archs "/Applications/Mini Street Racer.app/Contents/MacOS/Mini Street Racer"
+          node desktop/smoke.mjs "/Applications/Mini Street Racer.app/Contents/MacOS/Mini Street Racer" pictures
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "pictures-${{ matrix.os }}", path: pictures }
+  release:
+    needs: [windows, try-mac]
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: mac }
+      - uses: actions/download-artifact@v4
+        with: { name: windows }
+      - run: gh release create "$GITHUB_REF_NAME" *.dmg *.exe --repo "$GITHUB_REPOSITORY" --draft --title "Mini Street Racer for Mac and Windows" --notes "Download the file for your computer. Windows 7 or newer, macOS 10.13 or newer."
+        env: { GH_TOKEN: "${{ github.token }}" }

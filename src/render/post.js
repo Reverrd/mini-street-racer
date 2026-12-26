@@ -1,0 +1,117 @@
+// The effects pass: soft contact shading, wet-road reflections, glow, motion blur, tone mapping.
+// Written for this game because the common add-on library does not support this version of three.js.
+import * as THREE from 'three';
+import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
+
+const VERT = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4( position.xy, 0., 1. ); }';
+const DEPTH = `uniform sampler2D tDepth; uniform vec4 cam; // near, far, tan(half fov) x and y
+  float viewZ( vec2 uv ) { float d = texture2D( tDepth, uv ).x; return cam.x * cam.y / ( ( cam.y - cam.x ) * d - cam.y ); }
+  vec3 viewPos( vec2 uv ) { float z = viewZ( uv ); return vec3( ( uv * 2. - 1. ) * cam.zw * -z, z ); }
+  float ign( vec2 p ) { return fract( 52.9829189 * fract( dot( p, vec2( .06711056, .00583715 ) ) ) ); }`;
+const pass = (fragmentShader, uniforms, defines = {}) => new FullScreenQuad(new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: `varying vec2 vUv;\n${fragmentShader}`, uniforms, defines, depthTest: false, depthWrite: false, toneMapped: false }));
+const u = (value) => ({ value });
+
+export class Post {
+  constructor(q) { this.q = q; this.cam = u(new THREE.Vector4()); this.fade = 0; this.prev = new THREE.Matrix4(); this.build(); }
+
+  build() {
+    const q = this.q, H = { type: THREE.HalfFloatType, depthBuffer: false };
+    this.scene = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: q.msaa, depthTexture: new THREE.DepthTexture(4, 4, THREE.UnsignedIntType) });
+    const depth = this.scene.depthTexture;
+    if (q.ao) {
+      this.aoRT = [0, 1].map(() => new THREE.WebGLRenderTarget(4, 4, { depthBuffer: false }));
+      this.ao = pass(`${DEPTH} void main(){
+        vec3 p = viewPos( vUv ); if ( p.z < -90. ) { gl_FragColor = vec4( 1. ); return; }
+        vec2 t = 1. / vec2( textureSize( tDepth, 0 ) );
+        vec3 a = viewPos( vUv + vec2( t.x, 0. ) ) - p, b = p - viewPos( vUv - vec2( t.x, 0. ) ), c = viewPos( vUv + vec2( 0., t.y ) ) - p, d = p - viewPos( vUv - vec2( 0., t.y ) );
+        vec3 n = normalize( cross( abs( a.z ) < abs( b.z ) ? a : b, abs( c.z ) < abs( d.z ) ? c : d ) );
+        float r = .9, rot = ign( gl_FragCoord.xy ) * 6.2832, sum = 0.; vec2 k = min( vec2( .12 ), .5 * r / ( cam.zw * -p.z ) );
+        for ( int i = 0; i < AO_N; i ++ ) { float f = ( float( i ) + .5 ) / float( AO_N ), w = rot + f * 14.; vec3 v = viewPos( vUv + vec2( cos( w ), sin( w ) ) * k * f ) - p; float vv = dot( v, v ); sum += max( 0., dot( v, n ) - .02 - p.z * -.0008 ) / ( vv + .06 ) * step( vv, r * r * 2. ); }
+        gl_FragColor = vec4( mix( pow( max( 0., 1. - sum * .62 / float( AO_N ) * r * 2. ), 1.4 ), 1., smoothstep( 45., 90., -p.z ) ) ); }`, { tDepth: u(depth), cam: this.cam }, { AO_N: q.ao });
+      this.aoBlur = pass(`${DEPTH} uniform sampler2D t; void main(){ vec2 s = 1. / vec2( textureSize( t, 0 ) ); float z = viewZ( vUv ), sum = 0., w = 0.;
+        for ( int y = -2; y < 2; y ++ ) for ( int x = -2; x < 2; x ++ ) { vec2 q = vUv + ( vec2( x, y ) + .5 ) * s; float k = 1. / ( .02 + abs( viewZ( q ) - z ) ); sum += texture2D( t, q ).x * k; w += k; }
+        gl_FragColor = vec4( sum / w ); }`, { t: u(this.aoRT[0].texture), tDepth: u(depth), cam: this.cam });
+    }
+    if (q.ssr) {
+      this.ssrRT = new THREE.WebGLRenderTarget(4, 4, H);
+      this.ssr = pass(`${DEPTH} uniform sampler2D t; uniform vec3 up; uniform float time;
+        void main(){ float mask = 1. - texture2D( t, vUv ).a; vec3 p = viewPos( vUv ); gl_FragColor = vec4( 0. ); if ( mask < .04 || p.z < -160. ) return;
+        float j = ign( gl_FragCoord.xy ); vec3 v = normalize( p ), n = normalize( up + vec3( ign( gl_FragCoord.yx + 9. ) - .5, 0., j - .5 ) * .05 ), r = reflect( v, n ); vec3 col = vec3( 0. ); float hit = 0., step0 = .35, l = step0 * ( .4 + j );
+        for ( int i = 0; i < SSR_N; i ++ ) { vec3 s = p + r * l; if ( s.z > -.2 ) break; vec2 uv = s.xy / ( cam.zw * -s.z ) * .5 + .5; if ( uv.x < 0. || uv.x > 1. || uv.y > 1. || uv.y < 0. ) break;
+          float z = viewZ( uv ), d = z - s.z; if ( d > 0. && d < .5 + l * .22 && texture2D( t, uv ).a > .5 ) { vec2 e = smoothstep( vec2( 0. ), vec2( .12 ), uv ) * smoothstep( vec2( 0. ), vec2( .12 ), 1. - uv ); hit = e.x * e.y; col = min( texture2D( t, uv ).rgb, vec3( 6. ) ); break; }
+          l += step0 * ( 1. + j * .2 ); step0 *= SSR_N > 20 ? 1.17 : 1.36; }
+        float fr = .06 + .94 * pow( 1. - max( dot( -v, n ), 0. ), 4. ); gl_FragColor = vec4( col, 1. ) * hit * mask * min( 1., fr * 1.5 + .08 ); }`, { t: u(this.scene.texture), tDepth: u(depth), cam: this.cam, up: u(new THREE.Vector3()), time: u(0) }, { SSR_N: q.ssr });
+    }
+    if (q.ao || q.ssr) {
+      this.mixRT = new THREE.WebGLRenderTarget(4, 4, H);
+      this.mix = pass(`uniform sampler2D t, tAo, tSsr; uniform float wet; void main(){ vec4 c = texture2D( t, vUv );
+        #ifdef AO
+          c.rgb *= texture2D( tAo, vUv ).x;
+        #endif
+        #ifdef SSR
+          if ( wet > 0. ) { vec2 s = 1. / vec2( textureSize( tSsr, 0 ) ); vec4 r = vec4( 0. ); float w = 0.; for ( int i = -4; i <= 4; i ++ ) for ( int k = 0; k < 2; k ++ ) { float g = exp( -float( i * i ) * .12 ); r += texture2D( tSsr, vUv + vec2( float( k ) - .5, float( i ) * 1.5 ) * s ) * g; w += g; } r /= w; c.rgb = c.rgb * ( 1. - r.a ) + r.rgb; }
+        #endif
+        gl_FragColor = vec4( min( c.rgb, vec3( 60. ) ), 1. ); }`, { t: u(this.scene.texture), tAo: u(this.aoRT?.[1].texture), tSsr: u(this.ssrRT?.texture), wet: u(0) }, { ...(q.ao && { AO: 1 }), ...(q.ssr && { SSR: 1 }) });
+    }
+    this.source = this.mixRT || this.scene;
+    this.mips = Array.from({ length: q.bloom }, () => new THREE.WebGLRenderTarget(4, 4, H));
+    this.down = pass(`uniform sampler2D t; uniform vec2 px; uniform float first; vec3 s( vec2 o ) { vec3 c = texture2D( t, vUv + o * px ).rgb; if ( first > .5 ) { c = min( c, vec3( 24. ) ); float l = max( c.r, max( c.g, c.b ) ); c *= smoothstep( .75, 2.2, l ) / ( 1. + l * .08 ); } return c; }
+      void main(){ gl_FragColor = vec4( s( vec2( 0. ) ) * .5 + ( s( vec2( -1, -1 ) ) + s( vec2( 1, -1 ) ) + s( vec2( -1, 1 ) ) + s( vec2( 1, 1 ) ) ) * .125, 1. ); }`, { t: u(null), px: u(new THREE.Vector2()), first: u(0) });
+    this.up = pass(`uniform sampler2D t; uniform vec2 px; void main(){ vec3 c = texture2D( t, vUv ).rgb * 4.; c += ( texture2D( t, vUv + vec2( px.x, 0. ) ).rgb + texture2D( t, vUv - vec2( px.x, 0. ) ).rgb + texture2D( t, vUv + vec2( 0., px.y ) ).rgb + texture2D( t, vUv - vec2( 0., px.y ) ).rgb ) * 2.;
+      c += texture2D( t, vUv + px ).rgb + texture2D( t, vUv - px ).rgb + texture2D( t, vUv + vec2( px.x, -px.y ) ).rgb + texture2D( t, vUv + vec2( -px.x, px.y ) ).rgb; gl_FragColor = vec4( c / 16. * .85, 1. ); }`, { t: u(null), px: u(new THREE.Vector2()) });
+    this.up.material.blending = THREE.AdditiveBlending; this.up.material.transparent = true;
+    const f = pass(`${DEPTH} uniform sampler2D t, tBloom; uniform mat4 back; uniform float glow, blur, keep, boost; 
+      void main(){ vec3 c;
+      #ifdef BLUR
+        float d = texture2D( tDepth, vUv ).x; vec4 q = back * vec4( vUv * 2. - 1., d * 2. - 1., 1. ); vec2 vel = ( vUv - ( q.xy / q.w * .5 + .5 ) ) * blur; float z = -viewZ( vUv );
+        vel *= smoothstep( keep, keep + 5., z ); float l = length( vel ); if ( l > .022 ) vel *= .022 / l;
+        float j = ign( gl_FragCoord.xy ) - .5; c = vec3( 0. ); for ( int i = 0; i < BLUR; i ++ ) c += texture2D( t, vUv - vel * ( ( float( i ) + .5 + j ) / float( BLUR ) - .5 ) ).rgb; c /= float( BLUR );
+      #else
+        c = texture2D( t, vUv ).rgb;
+      #endif
+        c += texture2D( tBloom, vUv ).rgb * glow;
+        vec2 e = vUv - .5; c *= 1. - dot( e, e ) * .42;
+        gl_FragColor = vec4( c, 1. );
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+        gl_FragColor.rgb += ( ign( gl_FragCoord.xy ) - .5 ) / 255.; }`, { t: u(this.source.texture), tBloom: u(this.mips[0]?.texture), tDepth: u(depth), cam: this.cam, back: u(new THREE.Matrix4()), glow: u(.16), blur: u(0), keep: u(9), boost: u(0) }, q.blur ? { BLUR: q.blur } : {});
+    f.material.toneMapped = true; this.final = f;
+  }
+
+  size(w, h) {
+    if (this.w === w && this.h === h) return;
+    this.w = w; this.h = h;
+    const half = [Math.max(2, w >> 1), Math.max(2, h >> 1)];
+    this.scene.setSize(w, h); this.mixRT?.setSize(w, h); this.ssrRT?.setSize(...half); this.aoRT?.forEach((r) => r.setSize(...half));
+    this.mips.forEach((m, i) => m.setSize(Math.max(2, w >> (i + 1)), Math.max(2, h >> (i + 1))));
+  }
+
+  draw(r, quad, target) { r.setRenderTarget(target); quad.render(r); }
+
+  // fx: { wet, blur (shutter 0..1), keep (metres in front of the camera that stay sharp) }
+  render(r, scene, camera, fx = {}) {
+    const v = (this._v ||= new THREE.Vector2()); r.getDrawingBufferSize(v); this.size(v.x, v.y);
+    const ty = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) / camera.zoom; this.cam.value.set(camera.near, camera.far, ty * camera.aspect, ty);
+    r.setRenderTarget(this.scene); r.clear(); r.render(scene, camera);
+    const auto = r.autoClear; r.autoClear = false;
+    if (this.ao) { this.draw(r, this.ao, this.aoRT[0]); this.draw(r, this.aoBlur, this.aoRT[1]); }
+    if (this.ssr && fx.wet) { this.ssr.material.uniforms.up.value.set(0, 1, 0).transformDirection(camera.matrixWorldInverse); this.draw(r, this.ssr, this.ssrRT); }
+    if (this.mix) { this.mix.material.uniforms.wet.value = fx.wet || 0; this.draw(r, this.mix, this.mixRT); }
+    const D = this.down.material.uniforms, U = this.up.material.uniforms; let src = this.source;
+    this.mips.forEach((m, i) => { D.t.value = src.texture; D.px.value.set(1 / src.width, 1 / src.height); D.first.value = i ? 0 : 1; this.draw(r, this.down, m); src = m; });
+    for (let i = this.mips.length - 1; i > 0; i--) { U.t.value = this.mips[i].texture; U.px.value.set(1 / this.mips[i].width, 1 / this.mips[i].height); this.draw(r, this.up, this.mips[i - 1]); }
+    const F = this.final.material.uniforms, now = (this._now ||= new THREE.Matrix4()).multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    if (this.q.blur) { F.back.value.copy(now).invert().premultiply(this.prev); F.blur.value = this.seen ? fx.blur || 0 : 0; F.keep.value = fx.keep ?? 9; }
+    this.prev.copy(now); this.seen = true;
+    this.draw(r, this.final, null);
+    r.autoClear = auto;
+  }
+
+  cut() { this.seen = false; } // the camera jumped: do not smear across the jump
+
+  dispose() {
+    for (const t of [this.scene, this.mixRT, this.ssrRT, ...(this.aoRT || []), ...this.mips]) t?.dispose();
+    this.scene.depthTexture.dispose();
+    for (const p of [this.ao, this.aoBlur, this.ssr, this.mix, this.down, this.up, this.final]) { p?.material.dispose(); p?.dispose(); }
+  }
+}

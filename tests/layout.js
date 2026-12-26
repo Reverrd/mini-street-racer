@@ -66,12 +66,15 @@ export async function audit(sizes = SIZES) {
     if (p === 'quick') { await hit('[data-to=tracks]'); await check('tracks'); await hit(back); }
     await hit(back);
   }
-  await size(sizes[0]); d.body.classList.add('touch'); d.documentElement.classList.add('touch'); g.input.isTouch = true;
+  await size(sizes[0]); const was = g.save.settings.quality; g.save.settings.quality = 'low'; // same layout, faster to load
+  d.body.classList.add('touch'); d.documentElement.classList.add('touch'); g.input.isTouch = true;
   await g.startRace(g.storySetup(0)); await w(500); await check('race');
   if (d.querySelector('#overlay [data-act=resume]')) await hit('#overlay [data-act=resume]');
   await size(SIZES[12]); await w(200); await hit('[data-act=upright]'); await check('race, upright allowed');
   await size(SIZES[5]); await w(100);
+  g.save.settings.tilt = g.input.tilt.live = true; g.input.read(g.save.settings); g.tick(1 / 60); await check('race, tilting');
   if (!d.querySelector('#overlay')) await hit('[data-act=pause]'); await check('pause');
+  g.save.settings.tilt = g.input.tilt.live = false;
   await size(SIZES[5]); if (d.querySelector('#overlay [data-act=resume]')) await hit('#overlay [data-act=resume]');
   const draw = g.renderer.render; g.renderer.render = () => {}; // the bot's race needs no pictures
   g.bot = 1; for (let i = 0; i < 16000 && g.screen === 'race'; i++) { g.tick(1 / 30); if (i % 600 === 0) await w(0); }
@@ -80,5 +83,6 @@ export async function audit(sizes = SIZES) {
   await size(SIZES[5]); g.bot = 0; await g.startRace(g.lessonSetup()); await w(300);
   for (let i = 0; i < 6; i++) { g.lesson.i = i; g.tick(1 / 60); await check('lesson ' + i); if (d.querySelector('#overlay [data-act=resume]')) await hit('#overlay [data-act=resume]'); }
   await size(SIZES[5]); await w(100); g.lesson.finished = true; g.tick(1 / 60); await check('lesson over ' + g.screen);
+  g.save.settings.quality = was;
   return res;
 }

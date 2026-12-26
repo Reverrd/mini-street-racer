@@ -1,78 +1,107 @@
-// Pooled particles and skid marks. Everything is preallocated: no garbage while racing.
+// Pooled particles, tyre marks and lamp flares. Everything is preallocated: no garbage while racing.
 import * as THREE from 'three';
-import { glowTexture } from './util.js';
+import { glowTexture, canvasTexture } from './util.js';
+import { keepMask } from './kit.js';
 
-const MAX = 180, SKIDS = 360;
+const SKIDS = 420;
+
+// Two soft shapes side by side: a lumpy puff for smoke, dust and spray, and a round spark
+const sprites = () => canvasTexture(256, 128, (g) => {
+  const blob = (x, y, r, a) => { const s = g.createRadialGradient(x, y, 0, x, y, r); s.addColorStop(0, `rgba(255,255,255,${a})`); s.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = s; g.fillRect(x - r, y - r, r * 2, r * 2); };
+  for (let i = 0; i < 46; i++) { const a = i * 2.4, d = Math.sqrt(i / 46) * 30; blob(64 + Math.cos(a) * d, 64 + Math.sin(a) * d, 17 + ((i * 7) % 12), 0.09); }
+  blob(192, 64, 60, 1); blob(192, 64, 22, 1);
+});
 
 export class Effects {
-  constructor(scene) {
-    this.scene = scene;
-    this.next = 0;
-    this.p = Array.from({ length: MAX }, () => ({ life: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, size: 1, grow: 0, max: 1, r: 1, g: 1, b: 1, a: 1, grav: 0 }));
+  constructor(scene, q, look) {
+    const N = (this.N = Math.round(260 * q.particles)); this.next = 0;
+    const lit = new THREE.Color(look.sunCol).lerp(new THREE.Color(look.fog), 0.55).multiplyScalar(0.5 + Math.min(1.1, look.sunPow * 0.28)); this.air = lit.toArray();
+    this.earth = new THREE.Color({ '#a4b7c4': '#cbb893', '#8d7280': '#c08a66' }[look.fog] || '#6d675f').multiply(lit).multiplyScalar(1.3).toArray();
+    this.p = Array.from({ length: N }, () => ({ life: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, size: 1, grow: 0, max: 1, r: 1, g: 1, b: 1, a: 1, grav: 0, drag: 0, spark: 0, spin: 0 }));
     const g = (this.geo = new THREE.BufferGeometry());
-    for (const [n, k] of [['position', 3], ['tint', 4], ['size', 1]]) g.setAttribute(n, new THREE.BufferAttribute(new Float32Array(MAX * k), k).setUsage(THREE.DynamicDrawUsage));
+    for (const [n, k] of [['position', 3], ['tint', 4], ['size', 3]]) g.setAttribute(n, new THREE.BufferAttribute(new Float32Array(N * k), k).setUsage(THREE.DynamicDrawUsage));
+    this.map = sprites();
     this.mat = new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, uniforms: { map: { value: glowTexture() }, scale: { value: 600 } },
-      vertexShader: 'attribute vec4 tint; attribute float size; varying vec4 c; uniform float scale; void main(){ c = tint; vec4 m = modelViewMatrix * vec4(position,1.); gl_PointSize = size * scale / max(1., -m.z); gl_Position = projectionMatrix * m; }',
-      fragmentShader: 'uniform sampler2D map; varying vec4 c; void main(){ float a = texture2D(map, gl_PointCoord).r * c.a; if (a < .01) discard; gl_FragColor = vec4(c.rgb, a);\n#include <colorspace_fragment>\n}',
+      transparent: true, depthWrite: false, uniforms: { map: { value: this.map }, scale: { value: 600 } },
+      vertexShader: 'attribute vec4 tint; attribute vec3 size; varying vec4 c; varying vec2 k; uniform float scale; void main(){ c = tint; k = size.yz; vec4 m = modelViewMatrix * vec4( position, 1. ); gl_PointSize = min( 420., size.x * scale / max( .6, -m.z ) ); gl_Position = projectionMatrix * m; }',
+      fragmentShader: `uniform sampler2D map; varying vec4 c; varying vec2 k; void main(){ vec2 p = gl_PointCoord - .5; float s = sin( k.y ), o = cos( k.y ); p = clamp( vec2( p.x * o - p.y * s, p.x * s + p.y * o ) + .5, .01, .99 );
+        float a = texture2D( map, vec2( ( p.x + k.x ) * .5, p.y ) ).a * c.a; if ( a < .008 ) discard; gl_FragColor = vec4( c.rgb, a );
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
     });
-    this.points = new THREE.Points(g, this.mat);
-    this.points.frustumCulled = false; this.points.renderOrder = 5;
-    scene.add(this.points);
+    keepMask(this.mat); this.points = new THREE.Points(g, this.mat); this.points.frustumCulled = false; this.points.renderOrder = 5; scene.add(this.points);
 
     const sg = (this.skidGeo = new THREE.BufferGeometry());
     sg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(SKIDS * 18), 3).setUsage(THREE.DynamicDrawUsage));
-    this.skids = new THREE.Mesh(sg, new THREE.MeshBasicMaterial({ color: '#0c0a20', transparent: true, opacity: 0.42, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3 }));
-    this.skids.frustumCulled = false; this.skids.renderOrder = 1;
-    scene.add(this.skids);
+    const uv = new Float32Array(SKIDS * 12); for (let i = 0; i < SKIDS; i++) uv.set([0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1], i * 12); sg.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    this.rubber = canvasTexture(64, 32, (c) => { const s = c.createLinearGradient(0, 0, 64, 0); for (const [p, a] of [[0, 0], [0.18, 0.9], [0.35, 0.55], [0.5, 0.75], [0.65, 0.5], [0.82, 0.9], [1, 0]]) s.addColorStop(p, `rgba(255,255,255,${a})`); c.fillStyle = s; c.fillRect(0, 0, 64, 32); });
+    this.skids = new THREE.Mesh(sg, new THREE.MeshBasicMaterial({ map: this.rubber, color: '#050506', transparent: true, opacity: 0.62, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3 }));
+    keepMask(this.skids.material); this.skids.frustumCulled = false; this.skids.renderOrder = 1; scene.add(this.skids);
     this.skidI = 0; this.last = new Map();
+
+    // Flares on head and tail lamps, brightest when the lamp faces the camera
+    const L = 32, lg = (this.flareGeo = new THREE.BufferGeometry()); lg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(L * 3), 3).setUsage(THREE.DynamicDrawUsage)); lg.setAttribute('color', new THREE.BufferAttribute(new Float32Array(L * 3), 3).setUsage(THREE.DynamicDrawUsage));
+    this.flares = new THREE.Points(lg, new THREE.PointsMaterial({ map: glowTexture(), size: 1.5, vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); keepMask(this.flares.material); this.flares.frustumCulled = false; this.flares.renderOrder = 6; scene.add(this.flares);
+    this.flareK = look.head > 0.5 ? 1 : 0.35;
+  }
+
+  lights(cars, cam, models) {
+    const P = this.flareGeo.attributes.position, C = this.flareGeo.attributes.color; let n = 0;
+    cars.forEach((c, i) => {
+      if (n > 28 || c.roll) return;
+      const s = Math.sin(c.h), o = Math.cos(c.h), dx = cam.position.x - c.x, dz = cam.position.z - c.z, d = Math.hypot(dx, dz) || 1, f = (dx * s + dz * o) / d, S = c.spec.shape, rear = f < 0, z = rear ? S.wheelZ[1] - 0.86 : S.wheelZ[0] + 0.72, y = c.y + (rear ? 0.8 : 0.66);
+      const k = Math.max(0, Math.abs(f) - 0.25) ** 2 * this.flareK * (rear ? 0.16 + models[i].brake * 0.75 : 1.5) * Math.min(1, d / 9);
+      for (const sx of [-0.62, 0.62]) { P.setXYZ(n, c.x + s * z + o * sx, y, c.z + o * z - s * sx); rear ? C.setXYZ(n, k, k * 0.05, k * 0.03) : C.setXYZ(n, k, k * 0.95, k * 0.86); n++; }
+    });
+    for (; n < 32; n++) C.setXYZ(n, 0, 0, 0);
+    P.needsUpdate = C.needsUpdate = true;
   }
 
   spawn(o) {
-    const p = this.p[this.next];
-    this.next = (this.next + 1) % MAX;
-    Object.assign(p, { grav: 0, grow: 0, a: 1 }, o);
-    p.max = p.life;
+    const p = this.p[this.next]; this.next = (this.next + 1) % this.N;
+    p.grav = p.grow = p.drag = p.spark = 0; p.a = 1; p.spin = Math.random() * 6.28; Object.assign(p, o); p.max = p.life;
   }
-
-  smoke(x, y, z, rgb = [0.93, 0.9, 1], a = 0.34) {
-    this.spawn({ x: x + (Math.random() - 0.5) * 0.4, y: y + 0.2, z: z + (Math.random() - 0.5) * 0.4, vx: Math.random() - 0.5, vy: 0.8 + Math.random(), vz: Math.random() - 0.5, life: 0.55 + Math.random() * 0.35, size: 1.1, grow: 4.5, r: rgb[0], g: rgb[1], b: rgb[2], a });
+  puff(x, y, z, vx, vz, rgb, a, size, grow, life, keep = 0.12) {
+    const r = () => Math.random() - 0.5;
+    this.spawn({ x: x + r() * 0.3, y: y + 0.12, z: z + r() * 0.3, vx: vx * keep + r() * 1.4, vy: 0.5 + Math.random() * 0.9, vz: vz * keep + r() * 1.4, drag: 1.4, life: life * (0.7 + Math.random() * 0.6), size, grow, r: rgb[0], g: rgb[1], b: rgb[2], a });
   }
+  smoke(x, y, z, vx = 0, vz = 0, k = 1) { this.puff(x, y, z, vx, vz, this.air, 0.42 * k, 0.7, 3.4, 1.15); }
+  dust(x, y, z, vx = 0, vz = 0) { this.puff(x, y, z, vx, vz, this.earth, 0.4, 0.7, 3.8, 1.0, 0.2); }
+  spray(x, y, z, vx, vz, v) { this.puff(x, y, z, vx, vz, this.air, Math.min(0.3, v * 0.005), 0.35, 2.6, 0.5, 0.5); }
 
   sparks(x, y, z, vx, vz, n) {
-    for (let i = 0; i < n; i++) this.spawn({ x, y: y + 0.4, z, vx: vx * 0.5 + (Math.random() - 0.5) * 9, vy: 2 + Math.random() * 5, vz: vz * 0.5 + (Math.random() - 0.5) * 9, grav: 16, life: 0.25 + Math.random() * 0.35, size: 0.32, r: 1, g: 0.65, b: 0.2 });
+    for (let i = 0; i < n; i++) this.spawn({ x, y: y + 0.4, z, vx: vx * 0.6 + (Math.random() - 0.5) * 8, vy: 1 + Math.random() * 4.5, vz: vz * 0.6 + (Math.random() - 0.5) * 8, grav: 14, life: 0.25 + Math.random() * 0.45, size: 0.035 + Math.random() * 0.035, spark: 1, r: 14, g: 6, b: 1.4 });
   }
 
-  flame(x, y, z, vx, vz) {
-    this.spawn({ x, y, z, vx: vx * 0.8, vy: 0, vz: vz * 0.8, life: 0.13, size: 0.75, grow: -2, r: 0.35, g: 0.75, b: 1, a: 0.9 });
-  }
+  flame(x, y, z, vx, vz) { this.spawn({ x, y, z, vx: vx * 0.86, vy: 0, vz: vz * 0.86, life: 0.05 + Math.random() * 0.06, size: 0.17 + Math.random() * 0.1, grow: -1.4, spark: 1, r: 0.5, g: 1.1, b: 3.4, a: 0.8 }); }
 
   // Extend the tyre mark for wheel `key`, or lift it when `on` is false.
   skid(key, on, x, y, z, rx, rz) {
     const prev = this.last.get(key);
     if (!on) { if (prev) this.last.delete(key); return; }
-    if (prev && (prev[0] - x) ** 2 + (prev[2] - z) ** 2 < 0.5) return;
+    if (prev && (prev[0] - x) ** 2 + (prev[2] - z) ** 2 < 0.35) return;
     if (prev) {
-      const a = this.skidGeo.attributes.position, i = this.skidI * 6, w = 0.15;
+      const a = this.skidGeo.attributes.position, i = this.skidI * 6, w = 0.13, e = 0.05, [px, py, pz, prx, prz] = prev;
       this.skidI = (this.skidI + 1) % SKIDS;
-      const [px, py, pz, prx, prz] = prev, e = 0.06;
       const A = [px - prx * w, py + e, pz - prz * w], B = [px + prx * w, py + e, pz + prz * w], C = [x + rx * w, y + e, z + rz * w], D = [x - rx * w, y + e, z - rz * w];
-      [A, B, C, A, C, D].forEach((v, k) => a.setXYZ(i + k, ...v));
-      a.needsUpdate = true;
+      [A, B, C, A, C, D].forEach((v, k) => a.setXYZ(i + k, ...v)); a.needsUpdate = true;
     }
     this.last.set(key, [x, y, z, rx, rz]);
   }
 
   update(dt) {
     const P = this.geo.attributes.position, T = this.geo.attributes.tint, S = this.geo.attributes.size;
-    for (let i = 0; i < MAX; i++) {
+    for (let i = 0; i < this.N; i++) {
       const p = this.p[i];
-      if (p.life <= 0) { S.array[i] = 0; T.array[i * 4 + 3] = 0; continue; }
-      p.life -= dt; p.vy -= p.grav * dt;
-      p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; p.size = Math.max(0.05, p.size + p.grow * dt);
-      P.setXYZ(i, p.x, p.y, p.z); S.array[i] = p.size;
-      T.setXYZW(i, p.r, p.g, p.b, p.a * Math.max(0, p.life / p.max));
+      if (p.life <= 0) { S.array[i * 3] = 0; T.array[i * 4 + 3] = 0; continue; }
+      const d = Math.exp(-p.drag * dt); p.life -= dt; p.vy -= p.grav * dt; p.vx *= d; p.vz *= d;
+      p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; p.size = Math.max(0.03, p.size + p.grow * dt);
+      const t = Math.max(0, p.life / p.max), fade = p.spark ? t : t * t * Math.min(1, (1 - t) * 9);
+      P.setXYZ(i, p.x, p.y, p.z); S.setXYZ(i, p.size, p.spark, p.spin); T.setXYZW(i, p.r, p.g, p.b, p.a * fade);
     }
     P.needsUpdate = T.needsUpdate = S.needsUpdate = true;
   }
+
+  dispose() { for (const x of [this.geo, this.skidGeo, this.flareGeo, this.mat, this.map, this.rubber]) x.dispose(); }
 }

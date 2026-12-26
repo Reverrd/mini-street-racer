@@ -1,20 +1,23 @@
 import { defineConfig } from 'vite';
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { join, relative, sep } from 'node:path';
+import { resolve, join, relative, sep } from 'node:path';
 
 // Writes dist/sw.js with the list of every built file and a version made from their contents.
 function offlineCopy() {
   let out;
   return {
     name: 'offline-copy', apply: 'build',
-    configResolved(c) { out = join(c.root, c.build.outDir); },
+    configResolved(c) { out = resolve(c.root, c.build.outDir); },
     closeBundle() {
       const files = readdirSync(out, { recursive: true, withFileTypes: true }).filter((f) => f.isFile() && f.name !== 'sw.js' && !f.name.startsWith('.'))
         .map((f) => relative(out, join(f.parentPath, f.name)).split(sep).join('/')).sort();
       const code = readFileSync('src/sw.js', 'utf8'), hash = createHash('sha256').update(code);
-      for (const f of files) hash.update(f).update(readFileSync(join(out, f)));
-      const list = ['./', ...files.filter((f) => f !== 'index.html').map((f) => './' + f)];
+      const list = {};
+      for (const f of files) {
+        const print = createHash('sha256').update(readFileSync(join(out, f))).digest('hex').slice(0, 12);
+        hash.update(f).update(print); list[f === 'index.html' ? './' : './' + f] = print;
+      }
       writeFileSync(join(out, 'sw.js'), code.replace('__VERSION__', hash.digest('hex').slice(0, 12)).replace('__FILES__', JSON.stringify(list)));
     },
   };

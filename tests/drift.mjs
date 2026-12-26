@@ -2,9 +2,10 @@
 import { Race, autopilot, formatTime } from '../src/game/race.js';
 import { LEVELS } from '../src/data/story.js';
 import { trackById } from '../src/data/tracks.js';
+const SEED = +(process.argv[2] || 7); // which roadblocks appear
 let bad = 0; // every level should be clearable by driving this way
 for (const [lv, car] of [[0,'pip'],[1,'pip'],[2,'pip'],[2,'brute'],[2,'wren'],[3,'wren'],[4,'yokai']]) {
-  const L = LEVELS[lv], def = trackById(L.track), r = new Race({ track: def, laps: def.laps, playerCar: car, rivals: L.rivals, need: L.need, ease: L.ease });
+  const L = LEVELS[lv], def = trackById(L.track), r = new Race({ seed: SEED, track: def, laps: def.laps, playerCar: car, rivals: L.rivals, need: L.need, ease: L.ease });
   let walls = 0, off = 0, n = 0, slides = 0, boostT = 0, tap = 0, maxSlip = 0;
   while (r.state !== 'finished' && r.time < 300) {
     const p = r.player, i = autopilot(p, r.track, 0.9), k = r.track.at(p.s + p.speed * 0.25).curv;
