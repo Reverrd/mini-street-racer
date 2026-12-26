@@ -42,6 +42,22 @@ Everything visible and audible is generated in code. The typeface is Anybody (SI
 `src/game/lesson.js` lists the lesson steps: the words shown and what counts as done. New players are offered it once; it stays under How to play.
 `ease` (0 to 1) in `src/data/story.js` sets how much rivals wait, chase and make room. `tests/easy.mjs` checks a beginner can pass on Easy.
 
+## Offline play and updates
+
+The build writes `sw.js`, which saves every file on the player's device after the first visit. Publishing a new build changes it, so players get the update the next time they are online. It is off in `npm run dev`.
+
+## Install as an app
+
+Open the game, choose **Get the app** on the main menu, and follow the steps for your device. In short:
+
+- **iPhone or iPad:** Safari > Share > Add to Home Screen > Add
+- **Android:** Chrome > three dots > Add to Home screen > Install
+- **Windows, Mac or Linux:** Chrome > three dots > Cast, save and share > Install page as app
+- **Edge:** three dots > Apps (may be under More tools) > Install
+- **Safari on Mac (macOS Sonoma or newer):** File > Add to Dock
+
+Open the installed app once while online so it can save itself for offline play.
+
 ## Play online
 
 https://reverrd.github.io/mini-street-racer/

@@ -3,6 +3,8 @@ import '@fontsource-variable/anybody/wdth.css';
 import './ui/style.css';
 import * as THREE from 'three';
 import { save, persist, resetProgress } from './core/save.js';
+import { install, askInstall } from './core/install.js';
+import { offline, startOffline } from './core/offline.js';
 import { audio, MENU_MUSIC } from './core/audio.js';
 import { Input } from './core/input.js';
 import { Race, autopilot } from './game/race.js';
@@ -21,7 +23,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
 const TIPS = ['Brake while turning to start a drift.', 'Drifting fills your boost.', 'Save boost for the long straights.', 'The inside line is shorter. Clip the kerb.', 'A long slide beats three short ones.'];
-const BACK = { story: 'menu', quick: 'menu', garage: 'menu', settings: 'menu', tracks: 'quick', pick: 'quick', brief: 'story', welcome: 'menu', taught: 'menu' };
+const BACK = { story: 'menu', quick: 'menu', garage: 'menu', settings: 'menu', tracks: 'quick', pick: 'quick', brief: 'story', welcome: 'menu', app: 'menu', taught: 'menu' };
 
 let renderer, studio, hud, input;
 let screen = 'menu', data = {}, view = null, race = null, setup = null;
@@ -41,10 +43,10 @@ function show(name, d = {}) {
 
 // Swap content without replaying the entry animation.
 function refresh(d = data) {
-  const y = ui.querySelector('.rows, .setup, .night, .tracks')?.scrollTop || 0, f = document.activeElement, key = f?.dataset ? { ...f.dataset } : null;
+  const y = ui.querySelector('.rows, .setup, .night, .tracks, .get')?.scrollTop || 0, f = document.activeElement, key = f?.dataset ? { ...f.dataset } : null;
   show(screen, d);
   ui.firstElementChild.style.animation = 'none';
-  const s = ui.querySelector('.rows, .setup, .night, .tracks');
+  const s = ui.querySelector('.rows, .setup, .night, .tracks, .get');
   if (s) s.scrollTop = y;
   if (key?.act) [...ui.querySelectorAll(`[data-act="${key.act}"]`)].find((n) => n.dataset.id === key.id && n.dataset.k === key.k && n.dataset.v === key.v)?.focus({ preventScroll: true });
 }
@@ -251,6 +253,8 @@ const ACTS = {
   restart: () => { closeOverlay(); audio.mute(false); startRace(setup.quick || setup.lesson ? setup : storySetup(setup.level)); },
   quit: () => { if (lesson) learned(); audio.mute(false); go('menu'); },
   upright: () => { upright = true; checkOrientation(); },
+  install: () => askInstall(),
+  'app-on': (d) => refresh({ on: d.id }),
   reload: () => location.reload(),
 };
 
@@ -373,6 +377,9 @@ async function boot() {
   studio = new Studio();
   audio.setVolumes(save.settings); audio.playMusic(MENU_MUSIC);
   bindUI(); resize(); show('menu');
+  offline.onchange = () => { if (screen === 'menu' || screen === 'settings') refresh(); };
+  install.onchange = () => { if (screen === 'app') refresh(); };
+  startOffline();
   if (import.meta.env.DEV) {
     dbg = window.__msr = { bot: 0, audio, tick, save, input, renderer, studio, get race() { return race; }, get view() { return view; }, get screen() { return screen; }, get scale() { return scale; }, startRace, storySetup, quickSetup, lessonSetup, get lesson() { return lesson; } };
   }

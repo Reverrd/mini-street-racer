@@ -3,6 +3,8 @@ import { save, storageOk } from '../core/save.js';
 import { CARS, carById, carStats } from '../data/cars.js';
 import { TRACKS, trackById } from '../data/tracks.js';
 import { LEVELS, PEOPLE, DIFFICULTY, describeNeed } from '../data/story.js';
+import { install, HOWTO, DEVICES } from '../core/install.js';
+import { offline } from '../core/offline.js';
 import { formatTime } from '../game/race.js';
 import { helmet, trackCard, ICON } from './art.js';
 
@@ -15,13 +17,14 @@ export const menu = () => {
   const done = save.level >= LEVELS.length, next = LEVELS[save.level];
   return `<section class="menu">
     ${wallet()}
+    ${offline.update ? '<button class="btn main fresh" data-act="reload">Update ready, tap to load</button>' : ''}
     <h1 class="logo"><span>Mini</span><span>Street</span><span>Racer</span></h1>
     <nav>
       <button class="big" data-act="go" data-to="story"><b>Story mode</b><small>${done ? 'All five races won' : `Race ${save.level + 1} of 5, ${trackById(next.track).name}`}</small></button>
       <button class="big" data-act="go" data-to="quick"><b>Quick play</b></button>
       <button class="big" data-act="go" data-to="garage"><b>Garage</b></button>
       <button class="big" data-act="go" data-to="settings"><b>Settings</b></button>
-      <button class="big how" data-act="lesson"><b>How to play</b></button>
+      <div class="extra"><button class="big" data-act="lesson"><b>How to play</b></button>${install.installed ? '' : '<button class="big" data-act="go" data-to="app"><b>Get the app</b></button>'}</div>
     </nav>
   </section>`;
 };
@@ -83,6 +86,14 @@ export const garage = ({ view, picking }) => {
 
 export const loading = ({ track, tip }) => `<section class="loading">${trackCard(track)}<div><h1>${track.name}</h1><p>${tip}</p><div class="loadbar"><i></i></div></div></section>`;
 
+export const app = ({ on = install.device }) => `<section class="page">${head('Get the app')}
+  <div class="get"><p>Give the game its own icon and window. It opens without the browser bar and works with no internet.</p>
+    ${install.done ? '<p class="good">Installed. Open it from its new icon.</p>' : install.prompt ? '<button class="btn main" data-act="install">Install now</button>' : ''}
+    <div class="seg" role="group" aria-label="Your device">${Object.entries(DEVICES).map(([k, t]) => `<button data-act="app-on" data-id="${k}" aria-pressed="${k === on}">${t}</button>`).join('')}</div>
+    <div class="ways">${HOWTO[on].map(([b, steps]) => `<div><h2>${b}</h2><ol>${steps.map((x) => `<li><span>${x}</span></li>`).join('')}</ol></div>`).join('')}</div>
+    <p class="hint">Open the app once while you’re online so it can save itself. On iPhone and in Safari, the app may keep its own progress, so install it before you start the story.</p>
+  </div></section>`;
+
 // Asked once, the first time someone heads for a race.
 export const welcome = ({ to }) => `<section class="page">${head('New here?')}
   <div class="ask"><p>Take a short driving lesson first. You’ll learn to steer, brake, slide, boost and pass, by doing each one.</p>
@@ -128,6 +139,7 @@ export const settings = ({ confirm }) => {
     <div class="row"><label>Automatic gas on touch</label>${seg('autoGas', [[false, 'Off'], [true, 'On']], s.autoGas)}</div>
     <div class="row"><label>Camera shake</label>${seg('shake', [[false, 'Off'], [true, 'On']], s.shake)}</div>
     <div class="row"><label>Saved progress</label>${confirm ? '<div class="seg"><button data-act="reset-yes" class="danger">Erase everything</button><button data-act="reset-no">Keep it</button></div>' : '<div class="seg"><button data-act="reset">Reset progress</button></div>'}</div>
+    <div class="row"><label>Play without internet</label><span class="state">${offline.ready ? 'Ready on this device' : 'Not saved yet'}</span></div>
     ${storageOk ? '' : '<p class="hint">This browser is blocking storage, so progress will be lost when you close the tab.</p>'}
   </div></section>`;
 };
