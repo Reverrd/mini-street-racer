@@ -75,7 +75,9 @@ npm run build
 cd desktop && npm install && npm run mac && npm run win
 ```
 
-They appear in `desktop/out`. Raise `version` in `desktop/package.json` first, then attach both files to a new GitHub release: the download buttons in the game always point at the latest one. The desktop app does not update itself, and keeps its own saved progress. It has no paid developer certificate, so Windows and macOS show a warning the first time.
+**New game versions reach installed apps by themselves.** Every push to `main` publishes `update.json`, the list of the game's files. The app checks it a few seconds after opening and every three hours, downloads only what changed, checks each file, and offers **Update ready** on the menu, or uses it the next time it opens. If a new version fails to open twice, the app goes back to the one it was installed with. New installers are only needed for changes to `desktop/` itself.
+
+GitHub builds and tests the installers when a tag like `desktop-v1.1.1` is pushed, and leaves a draft release to check and publish. Built by hand, they appear in `desktop/out`. Raise `version` in `desktop/package.json` first, then attach both files to a new GitHub release: the download buttons in the game always point at the latest one. The desktop app keeps its own saved progress. It has no paid developer certificate, so Windows and macOS show a warning the first time.
 
 ## Play online
 

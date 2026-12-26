@@ -1,0 +1,2 @@
+# The same line endings everywhere, so a build on Windows makes identical files
+* text=auto eol=lf

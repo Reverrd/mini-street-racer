@@ -4,8 +4,10 @@ export const offline = { ready: desktop, // the downloaded app has every file in
    update: false, onchange: () => {} };
 
 export function startOffline() {
+  // The Mac and Windows app fetches new versions itself, and says when one is ready
+  if (desktop) return addEventListener('appupdate', () => { offline.update = true; offline.onchange('update'); });
   const sw = navigator.serviceWorker;
-  if (!import.meta.env.PROD || !sw || desktop) return;
+  if (!import.meta.env.PROD || !sw) return;
   const had = !!sw.controller; // already saved from an earlier visit
   const set = (k) => { if (!offline[k]) { offline[k] = true; offline.onchange(k); } };
   // A new version took over while this one is open: it is used from the next start, or when the player taps update

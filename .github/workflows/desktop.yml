@@ -1,5 +1,5 @@
 # Builds the Mac and Windows installers, starts a race in each, and leaves a draft release to check and publish.
-# To run it: raise the version in desktop/package.json, then push a tag such as desktop-v1.0.1
+# To run it: raise the version in desktop/package.json, then push a tag such as desktop-v1.1.1
 name: Desktop apps
 on:
   push: { tags: ['desktop-v*'] }
@@ -16,6 +16,8 @@ jobs:
         working-directory: desktop
       - uses: actions/upload-artifact@v4
         with: { name: mac, path: desktop/out/*.dmg, if-no-files-found: error }
+      - uses: actions/upload-artifact@v4
+        with: { name: game, path: dist, if-no-files-found: error }
   windows:
     runs-on: windows-latest
     steps:
@@ -36,6 +38,8 @@ jobs:
           node smoke.mjs 'C:\msr\Mini Street Racer.exe' pictures/64-bit
           if ($LASTEXITCODE) { exit 1 }
           node smoke.mjs 'out/win-ia32-unpacked/Mini Street Racer.exe' pictures/32-bit
+          if ($LASTEXITCODE) { exit 1 }
+          node smoke-update.mjs 'C:\msr\Mini Street Racer.exe' ../dist
           exit $LASTEXITCODE
       - uses: actions/upload-artifact@v4
         if: always()
@@ -52,6 +56,8 @@ jobs:
         with: { node-version: 24 }
       - uses: actions/download-artifact@v4
         with: { name: mac }
+      - uses: actions/download-artifact@v4
+        with: { name: game, path: game }
       - name: Install it the way a player would, then race in it
         run: |
           hdiutil attach Mini-Street-Racer-Mac.dmg -mountpoint /tmp/msr -nobrowse
@@ -59,6 +65,7 @@ jobs:
           codesign --verify --deep --strict "/Applications/Mini Street Racer.app"
           lipo -archs "/Applications/Mini Street Racer.app/Contents/MacOS/Mini Street Racer"
           node desktop/smoke.mjs "/Applications/Mini Street Racer.app/Contents/MacOS/Mini Street Racer" pictures
+          node desktop/smoke-update.mjs "/Applications/Mini Street Racer.app/Contents/MacOS/Mini Street Racer" game
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "pictures-${{ matrix.os }}", path: pictures }
