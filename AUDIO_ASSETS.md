@@ -41,6 +41,9 @@ All of them are `.mp3`.
 | `vehicles/engine-skid` | Tyres sliding | Loop | 3 to 6 s |
 | `vehicles/engine-boost` | While boosting | Loop | 3 to 6 s |
 | `vehicles/gear-shift` | Each gear change | Once | under 0.5 s |
+| `effects/glass` | A car window breaking | Once | under 1 s |
+| `effects/wreckage` | Driving through a billboard, sign or shelter | Once | about 1 s |
+| `effects/explosion` | A fuel stop going up | Once | about 2 s |
 | `environment/wind` | Fog Pass, Dry Lake and Sunrise Causeway, plus air rushing past at speed on every track | Loop | 10 to 20 s |
 | `environment/rain` | Glass Mile | Loop | 10 to 20 s |
 | `environment/traffic` | Container Row and Glass Mile | Loop | 10 to 20 s |

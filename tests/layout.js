@@ -62,7 +62,7 @@ export async function audit(sizes = SIZES) {
   await hit('[data-act=go][data-to=app]'); for (const k of ['iphone', 'computer']) { await hit(`[data-id=${k}]`); await check('app ' + k); } await hit(back);
   for (const p of ['story', 'garage', 'settings', 'quick']) {
     await hit(`[data-act=go][data-to=${p}]`); await check(p);
-    if (p === 'story') { await hit('[data-act=level]'); await check('brief'); win.dispatchEvent(new win.KeyboardEvent('keydown', { code: 'Escape' })); await w(60); /* the briefing has no back button */ }
+    if (p === 'story') { const at = g.save.level; g.save.level = 3; await hit(back); await hit('[data-act=go][data-to=story]'); await check('story, part way'); await hit('[data-act=again]'); await check('story, start again?'); await hit('[data-act=again-no]'); g.save.level = at; await hit('[data-act=level]'); await check('brief'); win.dispatchEvent(new win.KeyboardEvent('keydown', { code: 'Escape' })); await w(60); /* the briefing has no back button */ }
     if (p === 'quick') { await hit('[data-to=tracks]'); await check('tracks'); await hit(back); }
     await hit(back);
   }

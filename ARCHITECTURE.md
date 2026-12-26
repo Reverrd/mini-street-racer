@@ -52,6 +52,10 @@ Street lamps are not real light sources, which would be far too slow for forty l
 
 `src/game/police.js` decides when police join, where each car aims and how the Busted bar fills. Ramps are listed per track in `src/data/tracks.js`; the same tracks run mirrored for the later nights. In `race.js`, `collide()` adds up how shaken a car is: that is what tips it.
 
+## Damage and smashing things
+
+`src/game/smash.js` places the breakable things, scores them and keeps each car's damage: six crushed zones and four windows. None of it changes how a car drives. `src/render/smash.js` draws every piece of scenery in three draw calls, whole or flying apart. Dents, scrapes and broken glass are done in the car's shaders (`src/render/carModel.js`) from those ten numbers, so all cars still share one shape. `tests/smash.mjs` checks the rules.
+
 ## Story
 
 `src/data/story.js` holds the characters and the twelve races. `src/data/scenes.js` holds what is said and staged before and after each. Lines frame themselves: only opening shots name a camera position. `tests/scenes.js` lays a whole scene out as a contact sheet in the dev game.

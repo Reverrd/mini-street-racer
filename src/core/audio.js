@@ -11,7 +11,7 @@ const MUSIC = { menu: 'menuMusic', race: 'raceMusic', victory: 'victoryMusic', d
 const MUSIC_FADE = 0.8, WAIT = 4000, RETRY = 15000, KEEP_MUSIC = 2;
 const GROUPS = {
   menu: ['click', 'back', 'denied', 'transition', 'menuMusic', 'coin', 'unlockCar'],
-  race: ['engineIdle', 'engineAccel', 'engineRev', 'engineBraking', 'countdown', 'go', 'collision', 'gearShift', 'skid', 'boost', 'wind', 'scrape', 'lap', 'siren', 'driftBonus', 'denied', 'coin', 'victory', 'defeat'],
+  race: ['engineIdle', 'engineAccel', 'engineRev', 'engineBraking', 'countdown', 'go', 'collision', 'glass', 'wreckage', 'explosion', 'gearShift', 'skid', 'boost', 'wind', 'scrape', 'lap', 'siren', 'driftBonus', 'denied', 'coin', 'victory', 'defeat'],
 };
 const ENGINE_LOOPS = ['engineIdle', 'engineAccel', 'engineRev', 'engineBraking', 'skid', 'boost', 'wind', 'scrape'];
 
@@ -329,6 +329,8 @@ export class GameAudio {
     this.sir ||= this.loop(SOUNDS.siren, this.bus[SOUNDS.siren.bus], { volume: 0 });
     this.level(this.sir, near * SOUNDS.siren.volume, 0.2);
   }
+  glass(near = 1) { this.play('glass', near, 0.92 + Math.random() * 0.16); }
+  wreckage(kind) { if (kind === 'station') this.play('explosion'); this.play('wreckage', { sign: 0.5, drums: 0.6 }[kind] || 1, { sign: 1.35, drums: 1.15 }[kind] || 0.95 + Math.random() * 0.1); }
   land(force = 6) { this.play('collision', clamp(0.1 + force * 0.04), 0.62 + Math.random() * 0.08); }
 
   stopEngine() {

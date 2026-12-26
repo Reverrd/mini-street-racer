@@ -576,6 +576,28 @@ def siren():
     with wave.open(os.path.join(OUT, 'effects', 'siren.wav'), 'wb') as w:
         w.setnchannels(1); w.setsampwidth(2); w.setframerate(sr); w.writeframes((y / np.abs(y).max() * 0.7 * 32767).astype('<i2').tobytes())
 
+def plain(name, y, sr=22050, peak=0.8):
+    with wave.open(os.path.join(OUT, 'effects', name + '.wav'), 'wb') as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(sr); w.writeframes((y / np.abs(y).max() * peak * 32767).astype('<i2').tobytes())
+def pings(r, t, count, spread, low, high, ring):
+    y = np.zeros(len(t))
+    for _ in range(count):
+        at = r.exponential(spread); f = low * (high / low) ** r.random(); u = t - at; on = u > 0; d = ring * (0.4 + r.random()); y[on] += (0.3 + r.random()) * np.exp(-at / (spread * 2.5)) * np.sin(TAU * f * u[on] + 6 * r.random()) * np.exp(-u[on] / d)
+    return y
+def glass():
+    """A car window breaking: a sharp crack, then splinters. No ffmpeg needed."""
+    sr = 22050; r = np.random.default_rng(81); t = np.arange(int(sr * 0.95)) / sr; n = r.standard_normal(len(t)); hiss = np.diff(n, prepend=0)
+    plain('glass', 1.1 * hiss * np.exp(-t / 0.018) + 0.35 * hiss * np.exp(-t / 0.13) + 0.5 * pings(r, t, 90, 0.12, 2300, 9000, 0.03) + 0.7 * np.sin(TAU * 190 * t) * np.exp(-t / 0.02))
+def wreckage():
+    """Driving through a hoarding: a thump, splitting boards and rattling metal. No ffmpeg needed."""
+    sr = 22050; r = np.random.default_rng(82); t = np.arange(int(sr * 1.15)) / sr; n = r.standard_normal(len(t)); k = np.ones(9) / 9; dull = np.convolve(n, k, 'same')
+    cracks = sum((0.4 + 0.6 * r.random()) * np.where(t > a, np.exp(-np.maximum(t - a, 0) / 0.014), 0) for a in r.exponential(0.12, 16)) * n
+    plain('wreckage', 1.6 * np.sin(TAU * np.cumsum(48 + 90 * np.exp(-t / 0.03)) / sr) * np.exp(-t / 0.12) + 1.5 * dull * np.exp(-t / 0.11) + 0.5 * cracks + 0.4 * pings(r, t, 34, 0.2, 320, 2400, 0.07))
+def explosion():
+    """A fuel stop going up. No ffmpeg needed."""
+    sr = 22050; r = np.random.default_rng(83); t = np.arange(int(sr * 2.1)) / sr; n = r.standard_normal(len(t)); low = np.convolve(n, np.hanning(140) / 70, 'same'); mid = np.convolve(n, np.hanning(24) / 12, 'same')
+    plain('explosion', np.tanh(1.7 * (2.2 * low * np.exp(-t / 0.55) + 0.9 * mid * np.exp(-t / 0.2) + 1.3 * np.sin(TAU * np.cumsum(32 + 60 * np.exp(-t / 0.07)) / sr) * np.exp(-t / 0.32))) * np.minimum(1, t / 0.003) * np.minimum(1, (2.1 - t) / 0.3))
+
 def wetshot(r, y, dur, amount=0.25, rt=0.9):
     n = secs(dur); x = np.zeros((2, n * 2)); y = np.atleast_2d(y); m = min(n, y.shape[-1]); x[:, :m] += y[:, :m]
     return (x + amount * HP(conv(x, room(r, rt, 0.01, 0.5)), 250))[:, :n]
@@ -628,7 +650,7 @@ def defeat():
     put(y, np.stack([kick(r, True)] * 2), secs(0.76), 0.6); shot('effects/defeat', wetshot(r, y, 2.6, 0.35, 1.8), -18, 112, b=0.7)
 
 JOBS = {f.__name__.replace('_', '-'): f for f in (race_music, menu_music, victory_music, defeat_music, engine_idle, engine_acceleration, engine_revving, engine_braking, engine_skid, engine_boost,
-        gear_shift, wind, rain, traffic, night, sea, collision, siren, scrape, countdown, countdown_go, button_click, menu_back, menu_transition, denied, lap, drift_bonus, coin, unlock, victory, defeat)}
+        gear_shift, wind, rain, traffic, night, sea, collision, siren, glass, wreckage, explosion, scrape, countdown, countdown_go, button_click, menu_back, menu_transition, denied, lap, drift_bonus, coin, unlock, victory, defeat)}
 LOOPS = {'race-music', 'menu-music', 'engine-idle', 'engine-acceleration', 'engine-revving', 'engine-braking', 'engine-skid', 'engine-boost', 'wind', 'rain', 'traffic', 'night', 'sea', 'scrape'}
 
 def run(name): t = time.time(); JOBS[name](); return name, time.time() - t

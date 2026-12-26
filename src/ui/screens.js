@@ -36,8 +36,11 @@ export const menu = () => {
   </section>`;
 };
 
-export const story = () => `<section class="page">${head('Story mode')}
-  <ol class="night">${LEVELS.map((L, i) => {
+// Going back to race 1: only the story starts over
+const startOver = (ask) => (!save.level ? '' : `<li class="chapter over-again">${ask ? '<p>Go back to the first race and choose who you are again? You keep your cars and credits.</p><button class="btn main" data-act="again-yes">Start again</button><button class="btn" data-act="again-no">Keep my place</button>' : '<button class="btn" data-act="again">Start the story again</button>'}</li>`);
+
+export const story = ({ again } = {}) => `<section class="page">${head('Story mode')}
+  <ol class="night">${startOver(again)}${LEVELS.map((L, i) => {
     const t = trackById(L.track, L.flip), locked = i > save.level, done = i < save.level, first = L.night !== LEVELS[i - 1]?.night;
     return `${first ? `<li class="chapter"><h2>${NIGHTS[L.night]}</h2></li>` : ''}<li><button class="stop ${done ? 'done' : ''} ${i === save.level ? 'next' : ''}" data-act="level" data-i="${i}" ${locked ? 'disabled' : ''}>
       ${trackCard(t)}
@@ -135,7 +138,7 @@ export const results = ({ r, pay, level, note, quote, finale }) => {
       ${person && r.won ? `<div class="quote">${portrait(person, 52)}<p>${quote[1]}</p></div>` : ''}
     </div>
     <div class="board"><table><tbody>${r.rows.map((x, i) => `<tr class="${x.isPlayer ? 'me' : ''}"><td>${i + 1}</td><td><i class="chip" style="background:${x.paint}"></i>${x.name}</td><td class="c-car">${x.car}</td><td>${formatTime(x.time)}</td></tr>`).join('')}</tbody></table>
-      <p class="laps">Best lap ${formatTime(r.bestLap)}<span>Drift ${r.driftScore.toLocaleString('en')}</span></p>
+      <p class="laps">Best lap ${formatTime(r.bestLap)}${r.smashed ? `<span>Smashed ${r.smashed.toLocaleString('en')}${r.smashPay ? `, +${r.smashPay} credits` : ''}</span>` : ''}<span>Drift ${r.driftScore.toLocaleString('en')}</span></p>
       <div class="acts">
         ${st && r.won ? `<button class="btn main" data-act="${finale ? 'ending' : 'next-level'}">${finale ? 'See the ending' : 'Next race'}</button><button class="btn" data-act="restart">Race again</button>` : `<button class="btn main" data-act="restart">${st ? 'Try again' : 'Race again'}</button>`}
         <button class="btn" data-act="go" data-to="${st ? 'garage' : 'quick'}">${st ? 'Garage' : 'Change setup'}</button>

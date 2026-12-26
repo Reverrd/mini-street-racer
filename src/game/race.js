@@ -4,6 +4,7 @@ import { Track, ROAD_HALF, WALL, wrapAngle } from './track.js';
 import { carById } from '../data/cars.js';
 import { rampsFor, fly, RAMP } from './ramps.js';
 import { Police } from './police.js';
+import { smashablesFor, smashInto, dent, wreck, fresh, CREDITS } from './smash.js';
 
 const COUNTDOWN = 3.6;
 const HALF_LEN = 2.1, HALF_WID = 1.0;
@@ -30,7 +31,7 @@ export class Race {
     this.events = [];
     this.seed = opts.seed ?? Math.floor(Math.random() * 1e9);
     if (!opts.lesson) for (const f of this.track.forks) this.block(f);
-    this.ramps = opts.lesson ? [] : rampsFor(this.track, opts.track); this.nextTip = 0; this.busted = false;
+    this.ramps = opts.lesson ? [] : rampsFor(this.track, opts.track); this.things = opts.lesson ? [] : smashablesFor(this.track, opts.track, this.ramps); this.nextTip = 0; this.busted = false;
     this.cars = [];
     const grid = opts.rivals.length + 1;
     opts.rivals.forEach((r, i) => this.cars.push(this.makeCar(r[1], r[2], r[0], grid - 2 - i, r[3])));
@@ -51,7 +52,7 @@ export class Race {
       vx: 0, vz: 0, speed: 0, slip: 0, steer: 0, idx: null, s: this.track.wrap(s), lat, latV: 0,
       progress: s, lap: 1, lapStart: 0, bestLap: null, place: slot + 1, finish: null,
       boost: 0.6, boosting: false, spent: false, drifting: false, driftRun: 0, driftScore: 0, braking: false,
-      offroad: false, wrongWay: 0, bump: 0, lane: lat, take: [], near: [], side: false, mid: 0, roll: 0, air: 0, flip: null, ghost: 0, hop: 0, vy: 0, airT: 0, rise: 0, tilt: 0, shaken: 0, hitT: 0, wob: 0, cop: false, seed: (slot * 0.37 + 0.2) % 1,
+      offroad: false, wrongWay: 0, bump: 0, lane: lat, take: [], near: [], side: false, mid: 0, roll: 0, air: 0, flip: null, ghost: 0, hop: 0, vy: 0, airT: 0, rise: 0, tilt: 0, shaken: 0, hitT: 0, wob: 0, cop: false, dmg: fresh(), smashed: 0, seed: (slot * 0.37 + 0.2) % 1,
     };
   }
 
@@ -89,6 +90,7 @@ export class Race {
     else this.drive(p, autopilot(p, this.track, 0.8), dt);
     for (const c of this.cars) if (!c.isPlayer) c.flip ? this.tumble(c, dt) : this.driveAI(c, dt);
     for (const c of this.cars) this.forks(c);
+    if (this.things.length) for (const c of this.cars) if (!c.parked && !c.flip) smashInto(this, c);
     this.collide();
     for (const c of this.cars) if (!c.cop) this.lapCheck(c);
     this.police?.update(dt);
@@ -195,7 +197,7 @@ export class Race {
         // Turn the nose back along the road so a hit never leaves you pinned.
         const along = Math.cos(wrapAngle(c.h - road.h)) >= 0 ? road.h : road.h + Math.PI;
         c.h += wrapAngle(along - c.h) * Math.min(0.6, 0.12 + vn * 0.03);
-        if (vn > 3) this.emit('wall', { car: c, force: vn, side: sgn });
+        if (vn > 3) { dent(this, c, -sgn, Math.sign(c.speed) * 0.7, vn); this.emit('wall', { car: c, force: vn, side: sgn }); }
         else if (v > 10) c.scrape = 0.1;
         if (vn > 7 && c.drifting) this.endDrift(c, true);
       }
@@ -224,7 +226,7 @@ export class Race {
     if ((c.lat - c.mid) * f.gap > GAP + HALF_WID - 0.25) return; // through the gap
     f.smashed = true; const force = Math.abs(c.speed);
     c.vx *= 0.3; c.vz *= 0.3; if (c.drifting) this.endDrift(c, true);
-    this.emit('smash', { f, car: c, force });
+    dent(this, c, 0, 1, force * 0.25); this.emit('smash', { f, car: c, force });
   }
 
   endDrift(c, crashed) {
@@ -322,9 +324,10 @@ export class Race {
   }
 
   // ---- a rival knocked over: rolls away from the hit, lands on its roof, then is put back on its wheels ----
-  tip(c, dir, force) {
+  tip(c, dir, force, blast = false) {
+    wreck(this, c);
     c.hop = c.airT = c.tilt = c.vy = c.shaken = 0; c.flip = { t: 0, dir, turn: Math.PI * (c.speed > 34 ? 3 : 1), v: 4 + Math.min(5, force * 0.35) }; c.braking = false; c.drifting = false;
-    this.emit('flip', { car: c, dir, force });
+    this.emit('flip', { car: c, dir, force, blast });
   }
 
   tumble(c, dt) {
@@ -354,6 +357,7 @@ export class Race {
         const blow = (Math.max((swipe - 6.5) / 13, (ram - 14) / 22) * (p.boosting ? 1.25 : 1)) / ((c.cop ? 0.85 : c.spec.weight || 1));
         if (p.speed > 20 && blow > 0 && c.hitT <= 0) {
           c.hitT = 0.7; c.shaken = Math.min(1.1, c.shaken + clamp(blow, 0.3, 0.6)); c.wob = 0.9; // even a perfect hit is never enough alone
+          dent(this, c, swipe > ram - 8 ? dir : 0, swipe > ram - 8 ? 0 : -1, 12 + blow * 8); dent(this, p, swipe > ram - 8 ? -dir : 0, swipe > ram - 8 ? 0.2 : 1, 8 + blow * 5);
           if (c.shaken >= 1 && this.time > this.nextTip) { this.nextTip = this.time + AGAIN; if (c.cop) { this.police.tips++; this.police.scare(); } this.tip(c, dir, Math.max(swipe, ram)); this.shove(p, 0, 0, -p.speed * 0.08, -dir * 2); p.boost = Math.min(1, p.boost + 0.25); continue; }
           this.emit('rock', { car: c, k: c.shaken });
         }
@@ -369,7 +373,7 @@ export class Race {
         // A tap from behind costs the player less than it costs a rival, so contact doesn't end a pass
         this.shove(rear, -ps * 0.5, 0, dv > 0 ? -dv * (rear.isPlayer ? 0.4 : 0.65) : 0, 0);
         this.shove(front, ps * 0.5, 0, dv > 0 ? dv * (rear.isPlayer ? 0.25 : 0.45) : 0, 0);
-        if (player && dv > 0.5) this.emit('bump', { force: dv });
+        if (player && dv > 0.5) { if (dv > 6) { dent(this, rear, 0, 1, dv * 0.8); dent(this, front, 0, -1, dv * 0.8); } this.emit('bump', { force: dv }); }
       }
     }
   }
@@ -425,7 +429,7 @@ export class Race {
     if (need.tips) checks.push([`Tip over ${need.tips} police ${need.tips > 1 ? 'cars' : 'car'}`, this.police.tips >= need.tips]);
     if (need.drift) checks.push([`${need.drift.toLocaleString('en')} drift points`, p.driftScore >= need.drift]);
     if (need.time) checks.push([`Under ${formatTime(need.time, 0)}`, p.finish <= need.time]);
-    return { rows, place, checks, won: checks.every((c) => c[1]), time: p.finish, bestLap: p.bestLap, driftScore: p.driftScore, busted: this.busted, chase: !need.place, longest: p.longest || 0 };
+    return { rows, place, checks, won: checks.every((c) => c[1]), time: p.finish, bestLap: p.bestLap, driftScore: p.driftScore, smashed: p.smashed, smashPay: Math.round(p.smashed * CREDITS), busted: this.busted, chase: !need.place, longest: p.longest || 0 };
   }
 }
 

@@ -37,6 +37,14 @@ Swerve hard into a rival at speed, or ram one from behind much faster than it is
 
 One hit only rocks a car. It takes a few in quick succession, and a car that has just rolled cannot be rolled again for a while.
 
+## Damage and smashing things
+
+Cars dent where they are hit, scrape down to bare metal, lose their lamps, and their windows crack and then break. It is only for looks: a wrecked car drives like a new one, and every race starts with a clean car.
+
+Billboards (500 points), fuel stops (1,000), bus shelters (400), signs (100) and drums (50) stand beside the road. Drive through them for points; every 10 points is a credit at the finish. They are back up the next lap. A fuel stop also takes out police close behind you.
+
+To play the story from the first race, open **Story mode** and press **Start the story again**. You keep your cars, credits and lap times. **Settings, Saved progress** erases everything instead.
+
 ## Ramps, police and people
 
 Hit a ramp fast and straight for a long jump, which fills your boost. In some story races, and in quick play if you switch **Police** on, police cars join and try to box you in: if they hold you nearly still, the Busted bar fills. People line the road and jump clear of it in time; nobody can be hit.

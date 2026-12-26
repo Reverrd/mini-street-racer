@@ -54,6 +54,14 @@ function standIn() {
   spare.add(b, w); spare.updateMatrixWorld(true); return spare;
 }
 
+// Dents are made in the shader from six numbers (see src/game/smash.js), so every car shares one shape and damage costs next to nothing.
+const CRUSH = { vert: 'uniform float uDmg[ 6 ]; uniform vec2 uEnds; varying float vDent;', main: `{
+  vec3 p = position; float left = smoothstep( -.55, .55, p.x ), f = smoothstep( uEnds.x - 1.25, uEnds.x, p.z ) * mix( uDmg[ 1 ], uDmg[ 0 ], left ), r = ( 1. - smoothstep( uEnds.y, uEnds.y + 1.25, p.z ) ) * mix( uDmg[ 3 ], uDmg[ 2 ], left );
+  float mid = 1. - smoothstep( .5, 2., abs( p.z ) ), low = 1. - .75 * smoothstep( .75, 1.15, p.y ), a = smoothstep( .5, .95, p.x ) * uDmg[ 4 ] * mix( .12, 1., mid ) * low, b = smoothstep( .5, .95, -p.x ) * uDmg[ 5 ] * mix( .12, 1., mid ) * low;
+  float n = .5 + .5 * sin( p.x * 6.7 + p.y * 5.1 + 1.3 ) * sin( p.z * 5.3 + p.y * 8.7 ), n2 = sin( p.z * 9.1 + p.x * 4.3 ) * sin( p.x * 7.9 + 2. ), n3 = .5 + .5 * sin( p.z * 4.1 + p.y * 9.3 + .7 );
+  transformed.z += r * ( .08 + .34 * n ) - f * ( .08 + .36 * n ); transformed.x += b * ( .03 + .19 * n3 ) - a * ( .03 + .19 * n3 );
+  transformed.y += ( f + r ) * ( .085 * n2 * smoothstep( .5, .8, p.y ) - .09 * n * ( 1. - smoothstep( .3, .55, p.y ) ) ); vDent = max( max( f, r ), max( a, b ) ); }` };
+
 const blobGeo = new THREE.PlaneGeometry(2.9, 5.6).rotateX(-Math.PI / 2); blobGeo.userData.shared = true;
 
 export class CarModel {
@@ -66,18 +74,26 @@ export class CarModel {
     const carLamp = { uCarLamp: { value: this.lampPos } }, kit = { lamps: lamps ? 'car' : 0, lampCount: q.lamps > 1 ? 2 : 1, ao: true, head: !player && !studio };
     this.stripe = { value: new THREE.Color(stripe || paint) }; this.striped = { value: stripe ? 1 : 0 };
     this.level = { value: new THREE.Vector3(1, 0.4, 0) };
+    // Damage: how crushed each part is, and the state of each window
+    const hurt = { uDmg: { value: [0, 0, 0, 0, 0, 0] }, uGlass: { value: new THREE.Vector4(0, 0, 0, 0) }, uEnds: { value: new THREE.Vector2(S.wheelZ[0] + 0.85, S.wheelZ[1] - 0.85) } }; this.hurt = hurt; this.hurtVer = 0;
 
     const P = { color: paint, metalness: 0.45, roughness: 0.38, envMapIntensity: 1 };
     this.paintMat = light(q.coat ? new THREE.MeshPhysicalMaterial({ ...P, clearcoat: 1, clearcoatRoughness: 0.035 }) : new THREE.MeshStandardMaterial({ ...P, roughness: 0.22, metalness: 0.35 }), { ...kit,
-      uniforms: { ...carLamp, uStripe: this.stripe, uStriped: this.striped }, vert: 'varying vec3 vObj, vObjN;', vertMain: 'vObj = position; vObjN = normal;',
-      frag: 'varying vec3 vObj, vObjN; uniform vec3 uStripe; uniform float uStriped;',
-      color: `{ float e = fwidth( vObj.x ) + .001, x = abs( vObj.x ); float s = smoothstep( .085 - e, .085 + e, x ) * ( 1. - smoothstep( .29 - e, .29 + e, x ) ) * smoothstep( .1, .35, vObjN.y + step( 1.3, abs( vObj.z ) ) * .3 ) * step( .5, vObj.y ); diffuseColor.rgb = mix( diffuseColor.rgb, uStripe, s * uStriped ); }`,
-      normal: q.normals ? `{ float d = length( vViewPosition ), k = .055 * ( 1. - smoothstep( ${studio ? '6., 14.' : '3., 9.'}, d ) ); vec2 c = floor( vObj.xz * 420. ) + floor( vObj.y * 420. ); normal = normalize( normal + ( vec3( kh( c ), kh( c + 3.7 ), kh( c + 8.1 ) ) - .5 ) * k ); }` : '' });
-    this.glassMat = light(new THREE.MeshStandardMaterial({ color: '#0a0d10', roughness: 0.04, metalness: 0, transparent: true, opacity: 0.72, depthWrite: false, envMapIntensity: 1.25 }), { ...kit, uniforms: carLamp, vert: 'attribute float clear; varying float vClear;', vertMain: 'vClear = clear;', frag: 'varying float vClear;',
-      color: 'diffuseColor.a = mix( diffuseColor.a, .10, vClear );', end: '{ float f = pow( 1. - abs( dot( normalize( vViewPosition ), normal ) ), 3. ); gl_FragColor.a = mix( gl_FragColor.a, 1., f * .8 ); }' });
-    this.detailMat = light(new THREE.MeshStandardMaterial({ vertexColors: true }), { ...kit, uniforms: carLamp, vert: 'attribute vec2 rm; varying vec2 vRm;', vertMain: 'vRm = rm;', frag: 'varying vec2 vRm;', surface: 'roughnessFactor = vRm.x; metalnessFactor = vRm.y;' });
-    this.lampMat = light(new THREE.MeshStandardMaterial({ color: '#222', roughness: 0.3 }), { ...kit, lamps: 0, head: false, uniforms: { uLevel: this.level }, vert: 'attribute float lamp; varying float vLamp;', vertMain: 'vLamp = lamp;', frag: 'varying float vLamp; uniform vec3 uLevel;',
-      glow: 'totalEmissiveRadiance += vLamp < .5 ? vec3( 5.5, 5.7, 6. ) * uLevel.x : vLamp < 1.5 ? vec3( 5., .10, .06 ) * uLevel.y : vec3( 5., 1.7, .1 ) * uLevel.z;' });
+      uniforms: { ...carLamp, ...hurt, uStripe: this.stripe, uStriped: this.striped }, vert: `${CRUSH.vert} varying vec3 vObj, vObjN;`, vertMain: `vObj = position; vObjN = normal; ${CRUSH.main}`,
+      frag: 'varying float vDent; varying vec3 vObj, vObjN; uniform vec3 uStripe; uniform float uStriped;',
+      color: `{ float e = fwidth( vObj.x ) + .001, x = abs( vObj.x ); float s = smoothstep( .085 - e, .085 + e, x ) * ( 1. - smoothstep( .29 - e, .29 + e, x ) ) * smoothstep( .1, .35, vObjN.y + step( 1.3, abs( vObj.z ) ) * .3 ) * step( .5, vObj.y ); diffuseColor.rgb = mix( diffuseColor.rgb, uStripe, s * uStriped );
+        if ( vDent > .02 ) { float where = smoothstep( .35, .75, kn( vObj.zy * vec2( 1.7, 2.6 ) + 9. ) * .7 + vDent * .45 ), line = kn( vObj.zy * vec2( 3.2, 120. ) + vObj.x * 11. ), fine = kn( vObj.zy * vec2( 9., 230. ) + 40. ); float s = where * max( smoothstep( .66, .74, line ), .6 * smoothstep( .70, .78, fine ) ) * min( 1., vDent * 2.2 ); diffuseColor.rgb = mix( diffuseColor.rgb, mix( vec3( .05 ), vec3( .42, .43, .45 ), fine ), s ); diffuseColor.rgb = mix( diffuseColor.rgb, vec3( .035, .033, .03 ), where * vDent * .38 ); diffuseColor.rgb *= 1. - vDent * .28; } }`, // scraped to bare metal, and grubby
+      normal: `if ( vDent > .03 ) normal = normalize( mix( normal, normalize( cross( dFdx( vViewPosition ), dFdy( vViewPosition ) ) ), min( .85, vDent * 1.6 ) ) );` + (q.normals ? `{ float d = length( vViewPosition ), k = .055 * ( 1. - smoothstep( ${studio ? '6., 14.' : '3., 9.'}, d ) ); vec2 c = floor( vObj.xz * 420. ) + floor( vObj.y * 420. ); normal = normalize( normal + ( vec3( kh( c ), kh( c + 3.7 ), kh( c + 8.1 ) ) - .5 ) * k ); }` : '') });
+    this.glassMat = light(new THREE.MeshStandardMaterial({ color: '#0a0d10', roughness: 0.04, metalness: 0, transparent: true, opacity: 0.72, depthWrite: false, envMapIntensity: 1.25 }), { ...kit, uniforms: { ...carLamp, ...hurt }, vert: `${CRUSH.vert} attribute float clear; varying float vClear; varying vec3 vObj, vObjN;`, vertMain: `vClear = clear; vObj = position; vObjN = normal; ${CRUSH.main}`,
+      // Broken glass: a web of cracks first; then gone, but for splinters left in the frame
+      frag: `varying float vClear, vDent; varying vec3 vObj, vObjN; uniform vec4 uGlass; float vCrack = 0.;
+        vec3 shards( vec2 p ) { vec2 g = floor( p ), f = fract( p ); float a = 9., b = 9., id = 0.; for ( int y = -1; y <= 1; y ++ ) for ( int x = -1; x <= 1; x ++ ) { vec2 o = vec2( x, y ), q = o + vec2( kh( g + o ), kh( g + o + 17.3 ) ) - f; float d = dot( q, q ); if ( d < a ) { b = a; a = d; id = kh( g + o + 5.1 ); } else b = min( b, d ); } return vec3( sqrt( b ) - sqrt( a ), id, 0. ); }`,
+      color: `diffuseColor.a = mix( diffuseColor.a, .10, vClear ); { bool door = abs( vObjN.x ) > .72; float g = door ? ( vObj.x > 0. ? uGlass.z : uGlass.w ) : ( vObjN.z > 0. ? uGlass.x : uGlass.y );
+        if ( g > .1 && vClear < .5 ) { vec3 c = shards( ( door ? vObj.zy : vObj.xy ) * ( g > .9 ? 9. : 5.5 ) ); if ( g > .9 && c.y > .13 ) discard; vCrack = 1. - smoothstep( .02, .07, c.x ); diffuseColor.rgb = mix( diffuseColor.rgb, vec3( .75, .8, .82 ), max( vCrack * .85, g > .9 ? .3 : .06 ) ); diffuseColor.a = max( diffuseColor.a * ( g > .9 ? .6 : 1. ), vCrack * .8 ); } }`,
+      end: '{ float f = pow( 1. - abs( dot( normalize( vViewPosition ), normal ) ), 3. ); gl_FragColor.a = mix( gl_FragColor.a, 1., f * .8 ); }' });
+    this.detailMat = light(new THREE.MeshStandardMaterial({ vertexColors: true }), { ...kit, uniforms: { ...carLamp, ...hurt }, vert: `${CRUSH.vert} attribute vec2 rm; varying vec2 vRm;`, vertMain: `vRm = rm; ${CRUSH.main}`, frag: 'varying vec2 vRm;', surface: 'roughnessFactor = vRm.x; metalnessFactor = vRm.y;' });
+    this.lampMat = light(new THREE.MeshStandardMaterial({ color: '#222', roughness: 0.3 }), { ...kit, lamps: 0, head: false, uniforms: { uLevel: this.level, ...hurt }, vert: `${CRUSH.vert} attribute float lamp; varying float vLamp, vOut;`, vertMain: `vLamp = lamp; ${CRUSH.main} vOut = position.z > 0. ? ( position.x > 0. ? uDmg[ 0 ] : uDmg[ 1 ] ) : ( position.x > 0. ? uDmg[ 2 ] : uDmg[ 3 ] );`, frag: 'varying float vLamp, vOut; uniform vec3 uLevel;',
+      glow: 'totalEmissiveRadiance += step( vOut, .5 ) * ( vLamp < .5 ? vec3( 5.5, 5.7, 6. ) * uLevel.x : vLamp < 1.5 ? vec3( 5., .10, .06 ) * uLevel.y : vec3( 5., 1.7, .1 ) * uLevel.z );' });
     this.mats = [this.paintMat, this.glassMat, this.detailMat, this.lampMat];
     // The shadow is cast by the light version of the car: same outline, a sixth of the work
     const proxy = shadow && q.shadow > 0 && !studio && p.far && p.wheelFar; this.castMat = proxy ? new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }) : null; if (proxy) this.mats.push(this.castMat);
@@ -122,8 +138,11 @@ export class CarModel {
     for (const w of this.wheels) if (w.far) { w.near.visible = !far; w.far.visible = far; }
   }
 
+  // Take on a car's dents, a little at a time so metal is seen to give
+  damage(D, dt) { const Z = this.hurt.uDmg.value; let still = true; for (let i = 0; i < 6; i++) { const d = D.zones[i] - Z[i]; if (Math.abs(d) > 0.002) { Z[i] += d * Math.min(1, dt * 22); still = false; } } this.hurt.uGlass.value.fromArray(D.glass); if (still) this.hurtVer = D.ver; }
+
   update(c, dt) {
-    const S = this.spec.shape;
+    const S = this.spec.shape; if (c.dmg && c.dmg.ver !== this.hurtVer) this.damage(c.dmg, dt);
     this.spin += (c.speed / S.wheelR) * dt;
     // Suspension: weight shifts from the real acceleration, held by a spring and damper on each axis
     const v = c.speed || 0, h = c.h ?? 0, turn = this.lastH == null ? 0 : Math.atan2(Math.sin(h - this.lastH), Math.cos(h - this.lastH)) / Math.max(dt, 0.001);

@@ -231,12 +231,14 @@ function handleEvents() {
       case 'bump': if (race.time - (view.lastBump || -1) > 0.15) { audio.hit(e.force * 0.7); view.kick(e.force * 0.03); } view.lastBump = race.time; break;
       case 'fork': { const { f } = e, open = f.blocked && ((f.blocked === 'main') === (f.side > 0) ? 'right' : 'left'); open ? (hud.say(`Road closed. Keep ${open}`, false, 2.6, open), audio.deny()) : hud.say('Both roads open. Take your pick', false, 2.2); break; }
       case 'smash': audio.hit(Math.min(20, e.force * 0.45)); view.smash(e.f, e.car, e.force); buzz(12); break;
-      case 'rock': audio.hit(12); view.kick(0.25); view.wallHit(e.car, 7); if (!shot) hud.say(e.k > 0.55 ? 'Nearly over. Hit it again' : 'It’s rocking. Hit it again', false, 1.3); break;
+      case 'break': { const near = e.car.isPlayer ? 1 : 1 - Math.hypot(e.car.x - race.player.x, e.car.z - race.player.z) / 90; if (near > 0) view.wreckage(e.p, e.car, e.force); if (!e.car.isPlayer) break; audio.wreckage(e.p.kind); buzz(e.p.kind === 'station' ? 20 : 8); if (e.pts && !shot) hud.say(`${e.name} +${e.pts.toLocaleString('en')}`, false, 1.3); break; }
+      case 'glass': { const near = 1 - Math.hypot(e.car.x - race.player.x, e.car.z - race.player.z) / 70; if (near <= 0) break; view.glass(e.car, e.pane, e.gone); audio.glass(near * (e.gone ? 1 : 0.45)); break; }
+      case 'rock': audio.hit(12); view.bits(e.car, 4 + e.k * 4, Math.sign(e.car.lat - race.player.lat) * -1); view.kick(0.25); view.wallHit(e.car, 7); if (!shot) hud.say(e.k > 0.55 ? 'Nearly over. Hit it again' : 'It’s rocking. Hit it again', false, 1.3); break;
       case 'launch': audio.gear(false); break;
       case 'land': audio.land(e.force); view.land(e.car, e.force); buzz(e.force * 1.5); if (e.air > 0.8 && !lesson && !shot) hud.say(`${e.air.toFixed(1)} s in the air`, false, 1.2); break;
       case 'police': hud.say(race.need.place ? 'Police! Don’t let them stop you' : 'Here they come', false, 2.6); audio.deny(); break;
       case 'busted': stopShot(); audio.siren(0); hud.shout('Busted'); input.enabled = false; finishing = 2.6; audio.lose(); audio.playMusic(null); break;
-      case 'flip': audio.hit(18); view.kick(0.5); buzz(12); hud.say(`${e.car.name} rolled over. Boost +25%`, false, 2.4); if (save.settings.slowmo && !calm.matches && screen === 'race' && !shot && race.time - lastShot > 8) { shot = { t: 0 }; lastShot = race.time; view.tipShot(e.car, e.dir); $('#hud').classList.add('cine'); } break;
+      case 'flip': audio.hit(18); view.bits(e.car, 9); view.kick(0.5); buzz(12); hud.say(e.blast ? 'Police caught in the blast' : `${e.car.name} rolled over. Boost +25%`, false, 2.4); if (save.settings.slowmo && !calm.matches && screen === 'race' && !shot && race.time - lastShot > 8) { shot = { t: 0 }; lastShot = race.time; view.tipShot(e.car, e.dir); $('#hud').classList.add('cine'); } break;
       case 'finish': stopShot(); audio.siren(0); hud.shout('Finish'); input.enabled = false; finishing = 2.8; race.results().won ? audio.win() : audio.lose(); audio.playMusic(null); break;
     }
   }
@@ -278,6 +280,7 @@ function finishRace() {
       if (first) save.level++;
     } else { pay = Math.max(40, 140 - r.place * 20); note = 'for finishing'; if (r.busted) { pay = 40; note = 'for trying'; } }
   }
+  if (r.smashed && !r.busted && !(s.quick && !save.cars.includes(s.playerCar))) pay += r.smashPay; else r.smashPay = 0;
   save.money += pay;
   if (save.learned && --save.learned.races <= 0) save.learned = null;
   persist();
@@ -324,6 +327,9 @@ const ACTS = {
     refresh();
   },
   camera: () => { const i = CAMERAS.findIndex(([k]) => k === save.settings.camera), [k, name] = CAMERAS[(i + 1) % CAMERAS.length]; save.settings.camera = k; persist(); view?.setCamera(k); hud.say(`${name} camera`); },
+  again: () => refresh({ again: true }),
+  'again-no': () => refresh({ again: false }),
+  'again-yes': () => { save.level = 0; save.hero = null; persist(); show('story', {}); }, // cars, credits and lap times stay
   reset: () => refresh({ confirm: true }),
   'reset-no': () => refresh({}),
   'reset-yes': () => { resetProgress(); refresh({}); },

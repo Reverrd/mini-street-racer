@@ -7,6 +7,7 @@ import { trackAssets, vehicle } from './assets.js';
 import { shared, mode } from './kit.js';
 import { People } from './people.js';
 import { buildRamps } from './ramps.js';
+import { Smashables } from './smash.js';
 import { box, glowTexture } from './util.js';
 
 const lerp = (a, b, t) => a + (b - a) * t, ease = (rate, dt) => 1 - Math.exp(-rate * dt);
@@ -24,7 +25,7 @@ export async function loadRace(race, q, onStep) {
 export class RaceView {
   constructor(race, files, renderer, { q, shake, camera = 'chase' }) {
     this.race = race; this.q = q; this.renderer = renderer;
-    mode.lite = !!q.lite; this.world = new World(race.track, files.assets, q); buildRamps(this.world, race.ramps); this.people = race.opts.lesson || !files.people ? null : new People(this.world, race.ramps, files.people, !!race.opts.police); mode.lite = false; this.look = this.world.look;
+    mode.lite = !!q.lite; this.world = new World(race.track, files.assets, q); buildRamps(this.world, race.ramps); this.things = race.opts.lesson ? null : new Smashables(this.world, race.things); this.people = race.opts.lesson || !files.people ? null : new People(this.world, race.ramps, files.people, !!race.opts.police); mode.lite = false; this.look = this.world.look;
     this.scene = this.world.scene;
     this.camera = new THREE.PerspectiveCamera(56, 1, 0.2, 2400);
     this.fx = new Effects(this.scene, q, this.look);
@@ -92,7 +93,7 @@ export class RaceView {
     shared.uHead.value.set(player.x + sin * (k.wheelZ[0] + 0.75), player.y + 0.68, player.z + cos * (k.wheelZ[0] + 0.75));
     shared.uHeadDir.value.set(sin, player.grade - 0.035 + this.models[cars.indexOf(player)].pitch * 1.5, cos).normalize();
     this.chase(player, dt); if (this.shot) this.film(dt);
-    this.fx.update(dt); this.fx.lights(cars, this.camera, this.models);
+    this.things?.update(dt); this.fx.update(dt); this.fx.lights(cars, this.camera, this.models);
     this.people?.update(dt, this.camera, cars);
     this.world.update(dt, this.camera, { x: player.vx, z: player.vz });
   }
@@ -117,6 +118,17 @@ export class RaceView {
     const fov = (this.portrait ? 62 : 46) - k * 5; cam.fov = fov; cam.updateProjectionMatrix(); cam.updateMatrixWorld();
     if (Math.random() < 0.5) this.fx.sparks(c.x, c.y - 0.2, c.z, c.vx, c.vz, 2); if (Math.random() < 0.35) this.fx.smoke(c.x, c.y, c.z, c.vx, c.vz, 0.5);
   }
+  // A window goes. pane: windscreen, rear, left, right
+  glass(c, pane, gone) {
+    const [x, z] = [[0, 0.7], [0, -1], [0.8, -0.1], [-0.8, -0.1]][pane], s = Math.sin(c.h), o = Math.cos(c.h); if (Math.hypot(c.x - this.camera.position.x, c.z - this.camera.position.z) < 90) this.fx.glass(c.x + s * z + o * x, c.y + 1.05, c.z + o * z - s * x, c.vx, c.vz, Math.round((gone ? 26 : 7) * this.q.particles));
+  }
+  // Bodywork flying off. side: -1 or 1 across the road, 0 the front
+  bits(c, n, side = 0) { if (n < 1 || !this.things) return; const s = Math.sin(c.h), o = Math.cos(c.h), z = side ? 0.9 : 1.9, x = -side * 0.9; this.things.shed(c, c.x + s * z + o * x, c.y, c.z + o * z - s * x, Math.min(9, Math.round(n)), c.paint); }
+  // Straight through something beside the road
+  wreckage(p, car, force) {
+    const big = p.kind === 'station'; this.things.smash(p, car); const at = this.things.list[p.k].at; for (let i = 0; i < 6; i++) this.fx.dust(at.x, at.y, at.z, car.vx, car.vz); this.fx.sparks(car.x, car.y, car.z, car.vx, car.vz, big ? 24 : 8); if (p.kind === 'shelter') this.fx.glass(at.x, at.y + 1.2, at.z, car.vx, car.vz, 34); if (big) this.fx.blast(at.x, at.y, at.z);
+    if (car.isPlayer) this.kick(big ? 0.9 : p.kind === 'sign' || p.kind === 'drums' ? 0.15 : 0.4);
+  }
   smash(f, car, force) {
     this.world.forks.smash(f, car, force); this.fx.sparks(car.x, car.y, car.z, car.vx, car.vz, 14); for (let i = 0; i < 8; i++) this.fx.dust(car.x, car.y, car.z, car.vx * 2, car.vz * 2);
     this.kick(Math.min(0.9, force * 0.022));
@@ -131,7 +143,8 @@ export class RaceView {
   carEffects(c, i) {
     const dx = c.x - this.camera.position.x, dz = c.z - this.camera.position.z;
     if (dx * dx + dz * dz > 6400) return;
-    if (c.roll || c.airT || c.parked) return;
+    if (c.parked) return; const Z = c.dmg.zones, bad = (Z[0] + Z[1]) / 2; if (bad > 0.6 && Math.random() < bad * 0.35 * this.q.particles) { const f = c.spec.shape.wheelZ[0] * 0.8; this.fx.puff(c.x + Math.sin(c.h) * f, c.y + 0.75, c.z + Math.cos(c.h) * f, c.vx, c.vz, bad > 0.9 ? [0.06, 0.06, 0.065] : this.fx.air, 0.3, 0.35, 1.8, 0.9, 0.75); } // steam, then smoke, from under the bonnet
+    if (c.roll || c.airT) return;
     const S = c.spec.shape, sin = Math.sin(c.h), cos = Math.cos(c.h), rz = S.wheelZ[1], hx = S.hubX[1], v = Math.abs(c.speed);
     const slide = c.isPlayer && v > 9 && (Math.abs(c.slip) > 0.17 || (c.braking && v > 20)), launch = this.race.state === 'racing' && this.race.time < 0.9 && c.throttle !== 0 && v < 14;
     for (const sx of [-1, 1]) {
@@ -153,7 +166,7 @@ export class RaceView {
 
   wallHit(c, force) {
     this.fx.sparks(c.x + Math.cos(c.h) * -Math.sign(c.lat - c.mid) * 0.9, c.y, c.z - Math.sin(c.h) * -Math.sign(c.lat - c.mid) * 0.9, c.vx, c.vz, Math.min(34, 6 + force * 2.2));
-    this.kick(force * 0.05); if (this.shakeOn) this.jolt.x += Math.sign(c.lat - c.mid) * Math.min(0.35, force * 0.02);
+    if (force > 7) this.bits(c, (force - 5) * 0.45, Math.sign(c.lat - c.mid)); this.kick(force * 0.05); if (this.shakeOn) this.jolt.x += Math.sign(c.lat - c.mid) * Math.min(0.35, force * 0.02);
   }
 
   chase(p, dt) {

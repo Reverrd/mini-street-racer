@@ -41,6 +41,9 @@ export const AUDIO_ASSETS = {
 
     // ---- effects ----
     collision:  { file: 'effects/collision.mp3',       bus: 'effects', volume: 0.9,  loop: false, max: 3, gap: 0.06 },
+    glass:      { file: 'effects/glass.wav',           bus: 'effects', volume: 0.55, loop: false, max: 3, gap: 0.09 },  // a car window
+    wreckage:   { file: 'effects/wreckage.wav',        bus: 'effects', volume: 0.75, loop: false, max: 3, gap: 0.08 },  // billboards, signs, shelters
+    explosion:  { file: 'effects/explosion.wav',       bus: 'effects', volume: 0.95, loop: false, max: 1, gap: 0.5 },   // a fuel stop
     siren:      { file: 'effects/siren.wav',           bus: 'effects', volume: 0.3,  loop: true },
     scrape:     { file: 'effects/scrape.mp3',          bus: 'effects', volume: 0.5,  loop: true },
     countdown:  { file: 'effects/countdown.mp3',       bus: 'effects', volume: 0.8,  loop: false },   // 3, 2, 1

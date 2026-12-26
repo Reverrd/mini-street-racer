@@ -52,7 +52,7 @@ export class Effects {
       if (n > 28 || c.roll) return;
       const s = Math.sin(c.h), o = Math.cos(c.h), dx = cam.position.x - c.x, dz = cam.position.z - c.z, d = Math.hypot(dx, dz) || 1, f = (dx * s + dz * o) / d, S = c.spec.shape, rear = f < 0, z = rear ? S.wheelZ[1] - 0.86 : S.wheelZ[0] + 0.72, y = c.y + (rear ? 0.8 : 0.66);
       const k = Math.max(0, Math.abs(f) - 0.25) ** 2 * this.flareK * (rear ? 0.16 + models[i].brake * 0.75 : 1.5) * Math.min(1, d / 9);
-      for (const sx of [-0.62, 0.62]) { P.setXYZ(n, c.x + s * z + o * sx, y, c.z + o * z - s * sx); rear ? C.setXYZ(n, k, k * 0.05, k * 0.03) : C.setXYZ(n, k, k * 0.95, k * 0.86); n++; }
+      for (const sx of [-0.62, 0.62]) { if (c.dmg?.zones[(rear ? 2 : 0) + (sx > 0 ? 0 : 1)] > 0.5) continue; P.setXYZ(n, c.x + s * z + o * sx, y, c.z + o * z - s * sx); rear ? C.setXYZ(n, k, k * 0.05, k * 0.03) : C.setXYZ(n, k, k * 0.95, k * 0.86); n++; }
     });
     for (; n < 32; n++) C.setXYZ(n, 0, 0, 0);
     P.needsUpdate = C.needsUpdate = true;
@@ -72,6 +72,16 @@ export class Effects {
 
   sparks(x, y, z, vx, vz, n) {
     for (let i = 0; i < n; i++) this.spawn({ x, y: y + 0.4, z, vx: vx * 0.6 + (Math.random() - 0.5) * 8, vy: 1 + Math.random() * 4.5, vz: vz * 0.6 + (Math.random() - 0.5) * 8, grav: 14, life: 0.25 + Math.random() * 0.45, size: 0.035 + Math.random() * 0.035, spark: 1, r: 14, g: 6, b: 1.4 });
+  }
+
+  // Broken glass: a burst of bright splinters that fall
+  glass(x, y, z, vx, vz, n) {
+    for (let i = 0; i < n; i++) { const r = () => Math.random() - 0.5, b = 0.5 + Math.random() * 0.9; this.spawn({ x: x + r() * 0.7, y: y + r() * 0.3, z: z + r() * 0.7, vx: vx * 0.75 + r() * 6, vy: 0.6 + Math.random() * 3, vz: vz * 0.75 + r() * 6, grav: 11, life: 0.45 + Math.random() * 0.5, size: 0.025 + Math.random() * 0.05, spark: 1, r: b * this.air[0] + 0.25, g: b * this.air[1] + 0.3, b: b * this.air[2] + 0.34, a: 0.9 }); }
+  }
+  // Fuel going up: a rolling fireball, then dark smoke
+  blast(x, y, z) {
+    for (let i = 0; i < 26; i++) { const r = () => Math.random() - 0.5, h = Math.random(); this.spawn({ x: x + r() * 3, y: y + 0.4 + h * 2.4, z: z + r() * 3, vx: r() * 7, vy: 2 + h * 5, vz: r() * 7, drag: 1.6, life: 0.45 + Math.random() * 0.6, size: 1 + Math.random() * 1.6, grow: 3, spark: i % 3 ? 0 : 1, r: 4.5, g: 1.5 + h, b: 0.25, a: 0.55 }); }
+    for (let i = 0; i < 12; i++) this.puff(x + (Math.random() - 0.5) * 3, y + 1.5 + Math.random() * 2, z + (Math.random() - 0.5) * 3, 0, 0, [0.03, 0.03, 0.035], 0.6, 1.6, 3, 2.2);
   }
 
   flame(x, y, z, vx, vz) { this.spawn({ x, y, z, vx: vx * 0.86, vy: 0, vz: vz * 0.86, life: 0.05 + Math.random() * 0.06, size: 0.17 + Math.random() * 0.1, grow: -1.4, spark: 1, r: 0.5, g: 1.1, b: 3.4, a: 0.8 }); }
