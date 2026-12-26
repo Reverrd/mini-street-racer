@@ -21,6 +21,7 @@ export const menu = () => {
       <button class="big" data-act="go" data-to="quick"><b>Quick play</b></button>
       <button class="big" data-act="go" data-to="garage"><b>Garage</b></button>
       <button class="big" data-act="go" data-to="settings"><b>Settings</b></button>
+      <button class="big how" data-act="lesson"><b>How to play</b></button>
     </nav>
   </section>`;
 };
@@ -82,8 +83,16 @@ export const garage = ({ view, picking }) => {
 
 export const loading = ({ track, tip }) => `<section class="loading">${trackCard(track)}<div><h1>${track.name}</h1><p>${tip}</p><div class="loadbar"><i></i></div></div></section>`;
 
-export const pause = () => `<section class="over"><div class="sheet"><h1>Paused</h1>
-  <button class="btn main wide" data-act="resume">Resume</button><button class="btn wide" data-act="restart">Restart race</button><button class="btn wide" data-act="quit">Quit to menu</button>
+// Asked once, the first time someone heads for a race.
+export const welcome = ({ to }) => `<section class="page">${head('New here?')}
+  <div class="ask"><p>Take a short driving lesson first. You’ll learn to steer, brake, slide, boost and pass, by doing each one.</p>
+    <button class="btn main" data-act="lesson">Start the lesson</button><button class="btn" data-act="skip-lesson" data-to="${to}">Skip, I can drive</button></div></section>`;
+
+export const taught = () => `<section class="over"><div class="sheet"><h1>You’re ready</h1><p>Slide through corners to fill your boost, and save it for the straights. Easy rivals make room, so start there.</p>
+  <button class="btn main wide" data-act="go" data-to="story">Start the story</button><button class="btn wide" data-act="go" data-to="quick">Quick play</button><button class="btn quiet wide" data-act="go" data-to="menu">Menu</button></div></section>`;
+
+export const pause = (lesson) => `<section class="over"><div class="sheet"><h1>Paused</h1>
+  <button class="btn main wide" data-act="resume">Resume</button><button class="btn wide" data-act="restart">Restart ${lesson ? 'lesson' : 'race'}</button><button class="btn wide" data-act="quit">${lesson ? 'Leave lesson' : 'Quit to menu'}</button>
   <p class="keys">Arrows or WASD to drive, Space to brake, Shift to boost, R to get back on track</p></div></section>`;
 
 export const rotate = () => `<section class="over rotate"><div>${ICON.phone}<h1>Turn your phone sideways</h1><p>Racing needs the wide view.</p><button class="btn quiet" data-act="upright">Play upright anyway</button></div></section>`;

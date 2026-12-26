@@ -27,7 +27,7 @@ for (const def of TRACKS) {
 
 function run(level, carId, skill) {
   const L = LEVELS[level], def = trackById(L.track);
-  const race = new Race({ track: def, laps: def.laps, playerCar: carId, rivals: L.rivals, need: L.need });
+  const race = new Race({ track: def, laps: def.laps, playerCar: carId, rivals: L.rivals, need: L.need, ease: L.ease });
   let walls = 0, off = 0, steps = 0;
   while (race.state !== 'finished' && race.time < 400) {
     race.step(1 / 60, autopilot(race.player, race.track, skill));

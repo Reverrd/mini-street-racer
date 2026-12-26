@@ -10,8 +10,9 @@ const DEFAULTS = {
   cars: ['pip'],
   car: 'pip',
   level: 0, // number of story levels completed; level index `level` is the next one
+  taught: false, // has done, or skipped, the driving lesson
   best: {}, // track id -> best lap in seconds
-  quick: { track: 'harbour', car: 'pip', difficulty: 'medium', laps: 2 },
+  quick: { track: 'harbour', car: 'pip', difficulty: 'easy', laps: 2 },
   settings: { music: 0.6, sfx: 0.8, quality: 'auto', units: 'kmh', steer: 1, autoGas: false, shake: true },
 };
 
@@ -31,6 +32,7 @@ export function cleanSave(raw) {
     car: pick(r.car, cars, 'pip'),
     level: Math.round(num(r.level, 0, LEVELS.length, 0)),
     best,
+    taught: r.taught === true || num(r.level, 0, 99, 0) > 0 || Object.keys(best).length > 0,
     quick: {
       track: pick(q.track, TRACKS.map((t) => t.id), d.quick.track),
       car: pick(q.car, ids, d.quick.car),

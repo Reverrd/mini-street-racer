@@ -21,6 +21,7 @@ export class Hud {
       <div class="h-drift" data-k="drift"></div>
       <div class="h-msg" aria-live="polite"></div>
       <div class="h-big"></div>
+      <div class="h-teach" aria-live="polite"><p></p><ol aria-hidden="true"></ol></div>
       <div class="controls">
         <div class="pad" role="group" aria-label="Steering"><span>${ICON.left}</span><i class="knob"></i><span>${ICON.right}</span></div>
         <div class="pedals">
@@ -34,12 +35,24 @@ export class Hud {
     this.arc = root.querySelector('.arc'); this.boost = root.querySelector('.h-boost'); this.fill = this.boost.querySelector('i');
     this.msg = root.querySelector('.h-msg'); this.big = root.querySelector('.h-big');
     this.dots = root.querySelector('.m-dots'); this.path = root.querySelector('.m-road');
+    this.panel = root.querySelector('.h-teach');
     this.boostBtn = root.querySelector('.pedal.boost');
     input.bindPad(root.querySelector('.pad'));
     root.querySelectorAll('.pedal').forEach((b) => input.bindPedal(b, b.dataset.p));
   }
 
+  // Lesson panel: what to do now, how far along, and which control to look at
+  teach(lesson, steps, mode) {
+    const s = lesson.step, cheer = lesson.cheer > 0, html = cheer ? `<b>${s.praise}</b>` : s.say(mode), key = html + lesson.i;
+    if (this.last.teach === key) return;
+    this.last.teach = key;
+    this.panel.querySelector('p').innerHTML = `<span>${html}</span>`; this.panel.classList.toggle('yes', cheer);
+    this.panel.querySelector('ol').innerHTML = steps.map((_, i) => `<li class="${i < lesson.i || (cheer && i === lesson.i) ? 'on' : i === lesson.i ? 'now' : ''}"></li>`).join('');
+    this.root.dataset.teach = cheer ? '' : s.id;
+  }
+
   start(race, units, autoGas) {
+    this.root.classList.toggle('lesson', !!race.opts.lesson); this.root.dataset.teach = '';
     this.last = {}; this.units = units; this.top = 82; this.map = trackMap(race.track.def);
     this.path.setAttribute('d', this.map.d);
     this.dots.innerHTML = race.cars.map((c) => `<circle r="${c.isPlayer ? 6.5 : 4.5}" fill="${c.isPlayer ? '#ffc21a' : c.paint}" stroke="#1c1b3a" stroke-width="1.6"/>`).join('');

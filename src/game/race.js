@@ -9,12 +9,14 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const damp = (rate, dt) => 1 - Math.exp(-rate * dt);
 
 export class Race {
-  // opts: { track (def), laps, playerCar, rivals: [[name, carId, paint, skill]], need }
+  // opts: { track (def), laps, playerCar, rivals: [[name, carId, paint, skill]], need, ease }
+  // ease 0..1: how forgiving rivals are. They wait more when ahead, chase less when passed, and make room.
   constructor(opts) {
     this.opts = opts;
     this.track = new Track(opts.track);
     this.laps = opts.laps;
     this.total = this.laps * this.track.length;
+    this.ease = opts.ease || 0;
     this.need = opts.need || { place: 1 };
     this.time = -COUNTDOWN;
     this.state = 'countdown';
@@ -170,6 +172,14 @@ export class Race {
     }
   }
 
+  // Drop a rival onto the road at a given progress, already rolling.
+  place(c, progress) {
+    c.parked = progress < this.player.progress;
+    c.progress = progress; c.s = this.track.wrap(progress); c.speed = c.cap || 0;
+    const r = this.track.at(c.s);
+    c.x = r.x - r.tz * c.lat; c.z = r.z + r.tx * c.lat; c.y = r.y; c.h = r.h;
+  }
+
   // Put the player back on the centre line, facing forward.
   reset() {
     const c = this.player, r = this.track.at(c.s);
@@ -178,6 +188,7 @@ export class Race {
 
   // ---- AI: runs in track space, so it can never get lost or stuck ----
   driveAI(c, dt) {
+    if (c.parked) return this.place(c, this.player.progress - this.track.length / 2); // waiting out of sight, for the lesson
     const tr = this.track, sp = c.spec, skill = c.skill;
     const here = tr.at(c.s, c._r || (c._r = {}));
     const ahead = tr.at(c.s + 14 + c.speed * 0.7, c._a || (c._a = {}));
@@ -185,9 +196,11 @@ export class Race {
     // Gentle elastic so races stay close.
     if (this.player.finish == null) {
       const gap = c.progress - this.player.progress;
-      want *= gap > 0 ? 1 - Math.min(0.1, Math.max(0, gap - 15) * 0.0011) : 1 + Math.min(0.05, Math.max(0, -gap - 30) * 0.0006);
+      const e = this.ease;
+      want *= gap > 0 ? 1 - Math.min(0.1 + 0.08 * e, Math.max(0, gap - 15) * (0.0011 + 0.0012 * e)) : 1 + (1 - e) * Math.min(0.05, Math.max(0, -gap - 30) * 0.0006);
     }
     if (c.finish != null) want *= 0.7;
+    if (c.cap) want = Math.min(want, c.cap);
 
     // Line: clip the inside of corners, spread out a little by personality.
     let lane = clamp(ahead.curv * 420, -5, 5) + (c.seed - 0.5) * 4 + Math.sin(this.time * 0.35 + c.seed * 20) * 0.8;
@@ -198,6 +211,12 @@ export class Race {
         lane = o.lat + (o.lat > 0 ? -3.6 : 3.6);
         if (gap < 6 && c.speed > o.speed) want = Math.min(want, o.speed + 1);
       }
+    }
+    // Forgiving rivals move over and ease off when the player is right behind them
+    const p = this.player, close = c.progress - p.progress;
+    if (this.ease && p.finish == null && close > 0 && close < 24 && p.speed > 12) {
+      if (Math.abs(p.lat - c.lat) < 3.4) lane = p.lat > 0 ? p.lat - 4.6 : p.lat + 4.6;
+      want *= 1 - 0.12 * this.ease;
     }
     lane = clamp(lane, -6.6, 6.6);
     c.braking = want < c.speed - 2;
@@ -240,8 +259,9 @@ export class Race {
       } else {
         const sg = Math.sign(ds) || 1, rear = sg > 0 ? a : b, front = sg > 0 ? b : a;
         const dv = rear.speed - front.speed;
-        this.shove(rear, -ps * 0.5, 0, dv > 0 ? -dv * 0.65 : 0, 0);
-        this.shove(front, ps * 0.5, 0, dv > 0 ? dv * 0.45 : 0, 0);
+        // A tap from behind costs the player less than it costs a rival, so contact doesn't end a pass
+        this.shove(rear, -ps * 0.5, 0, dv > 0 ? -dv * (rear.isPlayer ? 0.4 : 0.65) : 0, 0);
+        this.shove(front, ps * 0.5, 0, dv > 0 ? dv * (rear.isPlayer ? 0.25 : 0.45) : 0, 0);
         if (player && dv > 0.5) this.emit('bump', { force: dv });
       }
     }

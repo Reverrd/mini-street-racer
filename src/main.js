@@ -11,6 +11,7 @@ import { trackById } from './data/tracks.js';
 import { LEVELS, DIFFICULTY, QUICK_RIVALS } from './data/story.js';
 import { Studio } from './render/studio.js';
 import { RaceView } from './render/raceView.js';
+import { Lesson, STEPS } from './game/lesson.js';
 import { Hud } from './ui/hud.js';
 import * as screens from './ui/screens.js';
 
@@ -20,11 +21,11 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
 const TIPS = ['Brake while turning to start a drift.', 'Drifting fills your boost.', 'Save boost for the long straights.', 'The inside line is shorter. Clip the kerb.', 'A long slide beats three short ones.'];
-const BACK = { story: 'menu', quick: 'menu', garage: 'menu', settings: 'menu', tracks: 'quick', pick: 'quick', brief: 'story' };
+const BACK = { story: 'menu', quick: 'menu', garage: 'menu', settings: 'menu', tracks: 'quick', pick: 'quick', brief: 'story', welcome: 'menu', taught: 'menu' };
 
 let renderer, studio, hud, input;
 let screen = 'menu', data = {}, view = null, race = null, setup = null;
-let paused = false, busy = false, upright = false, finishing = 0, resultsShown = false;
+let lesson = null, paused = false, busy = false, upright = false, finishing = 0, resultsShown = false;
 let scale = 1, slow = 0, frames = 0, dbg = null;
 
 // ---------- screens ----------
@@ -51,6 +52,7 @@ function refresh(d = data) {
 function go(to) {
   if (to === 'garage') return leaveRace(() => show('garage', { view: save.car }));
   if (to === 'pick') return show('pick', { view: save.quick.car });
+  if (!save.taught && (to === 'story' || to === 'quick') && !race) return show('welcome', { to });
   leaveRace(() => show(to));
 }
 
@@ -76,7 +78,7 @@ async function leaveRace(then) {
 }
 
 function endRace() {
-  view?.dispose(); view = null; race = null; paused = false;
+  view?.dispose(); view = null; race = null; lesson = null; paused = false;
   input.enabled = false; input.clear(); hud.hide(); audio.stopEngine(); closeOverlay();
 }
 
@@ -86,15 +88,21 @@ function closeOverlay() { $('#overlay')?.remove(); }
 // ---------- races ----------
 function storySetup(level) {
   const L = LEVELS[level], track = trackById(L.track);
-  return { level, track, laps: track.laps, playerCar: save.car, rivals: L.rivals, need: L.need };
+  return { level, track, laps: track.laps, playerCar: save.car, rivals: L.rivals, need: L.need, ease: L.ease };
 }
 function quickSetup() {
   const q = save.quick, d = DIFFICULTY[q.difficulty];
   return {
-    quick: true, track: trackById(q.track), laps: q.laps, playerCar: q.car, need: { place: 1 },
+    quick: true, track: trackById(q.track), laps: q.laps, playerCar: q.car, need: { place: 1 }, ease: d.ease,
     rivals: QUICK_RIVALS.map((r, i) => [...r, d.skill - 0.05 + i * 0.018]),
   };
 }
+
+// A quiet track, one slow car, no clock
+function lessonSetup() {
+  return { lesson: true, track: trackById('harbour'), laps: 99, playerCar: save.car, need: { place: 1 }, rivals: [['Marlo', 'brute', '#8a5a44', 0.6]], ease: 1 };
+}
+function learned() { if (!save.taught) { save.taught = true; persist(); } }
 
 async function startRace(s) {
   if (busy) return;
@@ -109,6 +117,7 @@ async function startRace(s) {
     const t0 = performance.now();
     await wait(80); // let the loading screen paint before the heavy work
     race = new Race(s);
+    lesson = s.lesson ? new Lesson(race) : null;
     view = new RaceView(race, { low: save.settings.quality === 'low', shake: save.settings.shake && !calm.matches });
     resize();
     view.update(0.001);
@@ -136,7 +145,7 @@ function setPaused(on) {
   if (!race || screen !== 'race' || race.state === 'finished') return;
   paused = on;
   input.enabled = !on; input.clear();
-  if (on) { overlay(screens.pause()); audio.mute(true); } else { closeOverlay(); audio.mute(false); last = performance.now(); }
+  if (on) { overlay(screens.pause(!!lesson)); audio.mute(true); } else { closeOverlay(); audio.mute(false); last = performance.now(); }
 }
 
 function goFullscreen() {
@@ -157,7 +166,7 @@ function handleEvents() {
     switch (e.type) {
       case 'count': hud.shout(e.n); audio.count(); break;
       case 'go': hud.shout('Go'); audio.go(); break;
-      case 'lap': hud.say(e.final ? 'Final lap' : `Lap ${e.lap}`); audio.lap(); break;
+      case 'lap': if (lesson) break; hud.say(e.final ? 'Final lap' : `Lap ${e.lap}`); audio.lap(); break;
       case 'drift': hud.say(`Drift +${e.pts.toLocaleString('en')}`); audio.drift(); break;
       case 'wall': audio.hit(e.force); view.wallHit(e.car, e.force); buzz(e.force); break;
       case 'bump': if (race.time - (view.lastBump || -1) > 0.15) { audio.hit(e.force * 0.7); view.kick(e.force * 0.03); } view.lastBump = race.time; break;
@@ -167,6 +176,15 @@ function handleEvents() {
   E.length = 0;
 }
 const buzz = (f) => { if (input.isTouch && f > 5) try { navigator.vibrate?.(Math.min(60, f * 4)); } catch { /* not allowed */ } };
+
+function endLesson() {
+  learned();
+  hud.hide(); audio.stopEngine(); audio.win();
+  input.enabled = false; input.clear();
+  screen = 'taught';
+  ui.innerHTML = screens.taught();
+  ui.querySelector('.btn.main')?.focus({ preventScroll: true });
+}
 
 function finishRace() {
   resultsShown = true;
@@ -203,6 +221,8 @@ const ACTS = {
   line: () => { const L = LEVELS[data.level]; if (screen === 'brief' && data.line < L.lines.length - 1) show('brief', { level: data.level, line: data.line + 1 }); },
   'start-story': () => startRace(storySetup(data.level)),
   'start-quick': () => startRace(quickSetup()),
+  lesson: () => startRace(lessonSetup()),
+  'skip-lesson': (d) => { learned(); go(d.to); },
   'next-level': () => { const n = setup.level + 1; leaveRace(() => show('brief', { level: n, line: 0 })); },
   ending: () => leaveRace(() => show('ending')),
   track: (d) => { save.quick.track = d.id; persist(); show('quick'); },
@@ -228,8 +248,8 @@ const ACTS = {
   'reset-yes': () => { resetProgress(); refresh({}); },
   pause: () => setPaused(true),
   resume: () => { setPaused(false); checkOrientation(); },
-  restart: () => { closeOverlay(); audio.mute(false); startRace(setup.quick ? setup : storySetup(setup.level)); },
-  quit: () => { audio.mute(false); go('menu'); },
+  restart: () => { closeOverlay(); audio.mute(false); startRace(setup.quick || setup.lesson ? setup : storySetup(setup.level)); },
+  quit: () => { if (lesson) learned(); audio.mute(false); go('menu'); },
   upright: () => { upright = true; checkOrientation(); },
   reload: () => location.reload(),
 };
@@ -316,12 +336,17 @@ function frame(now) {
 function tick(dt, ms = 16) {
   if (race && view && screen !== 'loading') {
     if (!paused) {
-      const controls = dbg?.bot ? autopilot(race.player, race.track, dbg.bot) : input.read(save.settings);
+      const controls = screen === 'taught' ? autopilot(race.player, race.track, 0.5) : dbg?.bot ? autopilot(race.player, race.track, dbg.bot) : input.read(save.settings);
       const n = Math.ceil(dt / 0.0125);
       for (let i = 0; i < n; i++) race.step(dt / n, controls);
       handleEvents();
       view.update(dt);
       audio.engine(race.player);
+      if (lesson && screen === 'race') {
+        if (lesson.update(dt, controls)) audio.coin();
+        hud.teach(lesson, STEPS, { touch: input.isTouch, autoGas: input.isTouch && save.settings.autoGas, mph: save.settings.units === 'mph' });
+        if (lesson.finished) endLesson();
+      }
       if (screen === 'race') { hud.update(race); watchSpeed(ms); }
       if (finishing > 0 && !resultsShown && (finishing -= dt) <= 0) finishRace();
     }
@@ -349,7 +374,7 @@ async function boot() {
   audio.setVolumes(save.settings); audio.playMusic(MENU_MUSIC);
   bindUI(); resize(); show('menu');
   if (import.meta.env.DEV) {
-    dbg = window.__msr = { bot: 0, audio, tick, save, input, renderer, studio, get race() { return race; }, get view() { return view; }, get screen() { return screen; }, get scale() { return scale; }, startRace, storySetup, quickSetup };
+    dbg = window.__msr = { bot: 0, audio, tick, save, input, renderer, studio, get race() { return race; }, get view() { return view; }, get screen() { return screen; }, get scale() { return scale; }, startRace, storySetup, quickSetup, lessonSetup, get lesson() { return lesson; } };
   }
   requestAnimationFrame(frame);
 }

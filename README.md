@@ -37,6 +37,11 @@ Brake while turning to start a drift, then hold the turn on the gas. Drifting fi
 
 Everything visible and audible is generated in code. The typeface is Anybody (SIL Open Font License); Three.js is MIT.
 
+## Driving lesson and difficulty
+
+`src/game/lesson.js` lists the lesson steps: the words shown and what counts as done. New players are offered it once; it stays under How to play.
+`ease` (0 to 1) in `src/data/story.js` sets how much rivals wait, chase and make room. `tests/easy.mjs` checks a beginner can pass on Easy.
+
 ## Play online
 
 https://reverrd.github.io/mini-street-racer/

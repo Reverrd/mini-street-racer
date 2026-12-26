@@ -172,4 +172,14 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 28px;
   .blurb, .act .hint { display: none; } .spec dl { margin-top: .4em; }
   .act { position: absolute; right: var(--r); bottom: calc(var(--b) + 58px); margin: 0; flex-direction: row-reverse; }
 }
-@media (prefers-reduced-motion: reduce) { #ui > section, .rotate svg { animation: none; } #wipe.go i { animation: none; } .h-big.pop { animation-timing-function: steps(1); } }
+/* ---- driving lesson ---- */
+.ask { padding: calc(var(--u) * .6) var(--r) var(--b) var(--l); display: flex; flex-wrap: wrap; gap: calc(var(--u) * .6); max-width: 46em; overflow-y: auto; } .ask p { flex: 1 0 100%; font-size: calc(var(--u) * 1.15); margin-bottom: .4em; }
+.h-teach { display: none; } .lesson .h-teach { display: block; top: var(--t); left: 50%; transform: translateX(-50%); width: min(30em, calc(100% - var(--l) - var(--r) - 130px)); background: var(--ink); border-radius: 8px; padding: .6em .9em; text-align: center; text-shadow: none; font-weight: 650; }
+.h-teach.yes { background: var(--teal) !important; color: var(--ink); } .h-teach p { min-height: 2.7em; display: grid; place-content: center; } .h-teach p b { font-size: 1.3em; font-stretch: 125%; }
+.h-teach ol { display: flex; gap: 5px; justify-content: center; margin-top: .4em; } .h-teach li { width: 22px; height: 5px; border-radius: 2px; background: rgb(247 243 232 / .28); } .h-teach li.on { background: var(--paint); } .h-teach li.now { background: var(--yellow); }
+kbd { font: inherit; font-weight: 800; display: inline-block; padding: 0 .5em; border-radius: 4px; background: var(--paint); color: var(--ink); }
+.lesson :is(.h-pos, .h-time, .h-map) { display: none; } .lesson .h-msg, .lesson .h-drift { top: 46%; }
+[data-teach=gas] .gas, [data-teach=steer] .pad, [data-teach=brake] .brake, [data-teach=drift] .brake, [data-teach=drift] .pad, [data-teach=boost] .boost { box-shadow: 0 0 0 4px var(--yellow); animation: look 1s infinite alternate; } @keyframes look { to { box-shadow: 0 0 0 9px rgb(255 194 26 / .45); } }
+@media (max-height: 480px) and (orientation: landscape) { .big.how { position: absolute; top: calc(var(--t) + var(--u) * 2.6); right: var(--r); min-width: 0; margin: 0; } }
+
+@media (prefers-reduced-motion: reduce) { #ui > section, .rotate svg { animation: none; } #hud :is(.pad, .pedal) { animation: none; } #wipe.go i { animation: none; } .h-big.pop { animation-timing-function: steps(1); } }

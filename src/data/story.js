@@ -12,17 +12,17 @@ export const PEOPLE = {
 // rivals: [person or name, car id, paint, skill]. The last one is the headline rival.
 export const LEVELS = [
   {
-    track: 'harbour', title: 'Nobody', reward: 800, need: { place: 3 },
+    track: 'harbour', title: 'Nobody', reward: 800, need: { place: 3 }, ease: 1,
     lines: [
       ['marlo', 'Sun’s going down, the port’s closed, and nobody here knows your name. Good. Nobody blocks a nobody.'],
       ['dock', 'That a hatchback? Cute. The snack van’s the other way.'],
       ['marlo', 'Finish top three and they have to let you in the next one. Tap the brake in a corner to slide it.'],
     ],
     win: ['dock', 'All right. Who’s the hatchback?'],
-    rivals: [['Tully', 'pip', '#3fa3b8', 0.770], ['Odds', 'wren', '#f4f1ea', 0.800], ['Dockside', 'brute', '#ff7a3c', 0.840]],
+    rivals: [['Tully', 'pip', '#3fa3b8', 0.640], ['Odds', 'wren', '#f4f1ea', 0.690], ['Dockside', 'brute', '#ff7a3c', 0.740]],
   },
   {
-    track: 'city', title: 'Word gets round', reward: 1200, need: { place: 2 },
+    track: 'city', title: 'Word gets round', reward: 1200, need: { place: 2 }, ease: 0.6,
     lines: [
       ['static', 'Heard about the harbour. Boats don’t turn corners, though. My streets are all corners.'],
       ['marlo', 'Static’s quick and knows it. Top two gets you up to the pass.'],
@@ -31,7 +31,7 @@ export const LEVELS = [
     rivals: [['Tully', 'pip', '#3fa3b8', 0.815], ['Neon Jo', 'wren', '#ff4f9a', 0.835], ['Bricks', 'brute', '#8a5a44', 0.825], ['Static', 'yokai', '#33d0e8', 0.835]],
   },
   {
-    track: 'pass', title: 'Quiet roads', reward: 1600, need: { place: 2, drift: 6000 },
+    track: 'pass', title: 'Quiet roads', reward: 1600, need: { place: 2, drift: 6000 }, ease: 0.35,
     lines: [
       ['sister', '…'],
       ['marlo', 'That’s Hush. Doesn’t say much. Up here they only respect a car going sideways.'],
@@ -41,7 +41,7 @@ export const LEVELS = [
     rivals: [['Odds', 'wren', '#f4f1ea', 0.845], ['Fern', 'pip', '#6fc36a', 0.875], ['Lantern', 'yokai', '#ff9a3c', 0.835], ['Hush', 'wren', '#5b7f8c', 0.905]],
   },
   {
-    track: 'desert', title: 'Flat out', reward: 2200, need: { place: 1, time: 100 },
+    track: 'desert', title: 'Flat out', reward: 2200, need: { place: 1, time: 100 }, ease: 0.2,
     lines: [
       ['dust', 'Out here there’s no traffic, no police and no excuses. Just the clock and me.'],
       ['marlo', 'It’s all top speed. Win it, and win it before the clock runs out, or Vesper won’t even look at you.'],
@@ -63,9 +63,9 @@ export const LEVELS = [
 ];
 
 export const DIFFICULTY = {
-  easy: { name: 'Easy', skill: 0.82, pay: 0.7 },
-  medium: { name: 'Medium', skill: 0.9, pay: 1 },
-  hard: { name: 'Hard', skill: 0.98, pay: 1.5 },
+  easy: { name: 'Easy', skill: 0.68, ease: 1, pay: 0.7 },
+  medium: { name: 'Medium', skill: 0.86, ease: 0.4, pay: 1 },
+  hard: { name: 'Hard', skill: 0.98, ease: 0, pay: 1.5 },
 };
 
 export const QUICK_RIVALS = [

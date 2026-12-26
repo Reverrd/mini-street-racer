@@ -58,6 +58,7 @@ export async function audit(sizes = SIZES) {
   const check = async (label) => { await w(400); for (const s of sizes) { await size(s); for (const p of problems(s)) ((res[label] ||= {})[p.replace(/ -?\d+\.\.-?\d+$/, '')] ||= []).push(s[0]); } };
   const back = '[data-act=back]';
   await check('menu');
+  g.save.taught = false; await hit('[data-act=go][data-to=story]'); await check('welcome'); await hit(back); g.save.taught = true;
   for (const p of ['story', 'garage', 'settings', 'quick']) {
     await hit(`[data-act=go][data-to=${p}]`); await check(p);
     if (p === 'story') { await hit('[data-act=level]'); await check('brief'); win.dispatchEvent(new win.KeyboardEvent('keydown', { code: 'Escape' })); await w(60); /* the briefing has no back button */ }
@@ -73,5 +74,8 @@ export async function audit(sizes = SIZES) {
   await size(SIZES[5]); if (d.querySelector('#overlay [data-act=resume]')) await hit('#overlay [data-act=resume]');
   g.bot = 1; for (let i = 0; i < 16000 && g.screen === 'race'; i++) { g.tick(1 / 30); if (i % 600 === 0) await w(0); }
   await check('results ' + g.screen);
+  await size(SIZES[5]); g.bot = 0; await g.startRace(g.lessonSetup()); await w(300);
+  for (let i = 0; i < 6; i++) { g.lesson.i = i; g.tick(1 / 60); await check('lesson ' + i); if (d.querySelector('#overlay [data-act=resume]')) await hit('#overlay [data-act=resume]'); }
+  await size(SIZES[5]); await w(100); g.lesson.finished = true; g.tick(1 / 60); await check('lesson over ' + g.screen);
   return res;
 }
