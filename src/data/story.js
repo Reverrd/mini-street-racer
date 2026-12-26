@@ -1,71 +1,94 @@
-// Who talks, and the five races of the night.
+// Who's who, and the races of the story, over three nights. What they say is in scenes.js.
+// cast: which of the people in public/assets/models/people plays them. Portraits: public/assets/images/people/<face>.webp
 export const PEOPLE = {
-  marlo: { name: 'Marlo', role: 'Your mechanic', shell: '#f7f3e8', band: '#15a88f', visor: '#1c1b3a' },
-  dock: { name: 'Dockside', role: 'Harbour regular', shell: '#ff7a3c', band: '#f7f3e8', visor: '#2a2148' },
-  static: { name: 'Static', role: 'Downtown', shell: '#33d0e8', band: '#ff4f9a', visor: '#141a4a' },
-  sister: { name: 'Hush', role: 'Fog Pass', shell: '#5b7f8c', band: '#c8f0e0', visor: '#0f2430' },
-  dust: { name: 'Mesa', role: 'Desert crew', shell: '#d9694a', band: '#ffc21a', visor: '#3a1c28' },
-  vesper: { name: 'Vesper', role: 'Undefeated', shell: '#1c1b3a', band: '#ffc21a', visor: '#ff5533' },
+  driverA: { name: 'You', role: 'The new driver', face: 'driver-a', cast: 'm027' },
+  driverB: { name: 'You', role: 'The new driver', face: 'driver-b', cast: 'f019' },
+  marlo: { name: 'Marlo', role: 'Your mechanic', face: 'marlo', cast: 'm006' },
+  dock: { name: 'Dockside', role: 'Harbour regular', face: 'dockside', cast: 'm024' },
+  static: { name: 'Static', role: 'Downtown', face: 'static', cast: 'm022' },
+  sister: { name: 'Hush', role: 'Fog Pass', face: 'hush', cast: 'f003' },
+  dust: { name: 'Mesa', role: 'Desert crew', face: 'mesa', cast: 'f004' },
+  rourke: { name: 'Captain Rourke', role: 'Night Unit, city police', face: 'rourke', cast: 'm172' },
+  vesper: { name: 'Vesper', role: 'Undefeated', shell: '#1c1b3a', band: '#ffc21a', visor: '#ff5533', cast: 'f009' }, // never takes the helmet off, until the last race
+  vesperFace: { name: 'Vesper', role: 'Helmet off', face: 'vesper', cast: 'f009' },
 };
+export const HEROES = ['driverA', 'driverB'];
 
-// need.place: finish at least here. need.drift: drift points. need.time: seconds.
+export const NIGHTS = ['First night: nobody', 'Second night: wanted', 'Third night: the way out'];
+
+// night: which of NIGHTS it belongs to. clock: shown on the card, and matches the sky of that place.
+// need.place: finish at least here. Without it the job is to get away: reach the end without being caught.
+// need.drift: drift points. need.time: seconds. need.tips: police cars rolled over.
+// flip: the track mirrored. laps: if not the track's usual number.
+// police: { cars, from: metres driven before they join, heat: 0 to 1, how quick and rough they are }
 // rivals: [person or name, car id, paint, skill]. The last one is the headline rival.
 export const LEVELS = [
   {
-    track: 'harbour', title: 'Nobody', reward: 800, need: { place: 3 }, ease: 1,
-    lines: [
-      ['marlo', 'Sun’s going down, the port’s closed, and nobody here knows your name. Good. Nobody blocks a nobody.'],
-      ['dock', 'That a hatchback? Cute. The snack van’s the other way.'],
-      ['marlo', 'Finish top three and they have to let you in the next one. Tap the brake in a corner to slide it.'],
-    ],
+    night: 0, track: 'harbour', title: 'Nobody', clock: '18:52', reward: 800, need: { place: 3 }, ease: 1,
     win: ['dock', 'All right. Who’s the hatchback?'],
     rivals: [['Tully', 'pip', '#3fa3b8', 0.640], ['Odds', 'wren', '#f4f1ea', 0.690], ['Dockside', 'brute', '#ff7a3c', 0.740]],
   },
   {
-    track: 'city', title: 'Word gets round', reward: 1200, need: { place: 2 }, ease: 0.6,
-    lines: [
-      ['static', 'Heard about the harbour. Boats don’t turn corners, though. My streets are all corners.'],
-      ['marlo', 'Static’s quick and knows it. Top two gets you up to the pass.'],
-    ],
+    night: 0, track: 'city', title: 'Word gets round', clock: '22:30', reward: 1200, need: { place: 2 }, ease: 0.6,
     win: ['static', 'Fine. I’ll tell them you’re real.'],
     rivals: [['Tully', 'pip', '#3fa3b8', 0.815], ['Neon Jo', 'wren', '#ff4f9a', 0.835], ['Bricks', 'brute', '#8a5a44', 0.825], ['Static', 'yokai', '#33d0e8', 0.835]],
   },
   {
-    track: 'pass', title: 'Quiet roads', reward: 1600, need: { place: 2, drift: 6000 }, ease: 0.35,
-    lines: [
-      ['sister', '…'],
-      ['marlo', 'That’s Hush. Doesn’t say much. Up here they only respect a car going sideways.'],
-      ['marlo', 'So: top two, and 6,000 drift points. Slide long, slide often. It fills your boost too.'],
-    ],
-    win: ['sister', 'Good lines.'],
+    night: 0, track: 'city', flip: true, title: 'Blue lights', clock: '23:10', reward: 1300, need: {}, police: { cars: 2, from: 220, heat: 0.2 },
+    win: ['rourke', 'Fast. Good. I was getting bored.'],
+    rivals: [],
+  },
+  {
+    night: 0, track: 'pass', title: 'Quiet roads', clock: '01:15', reward: 1600, need: { place: 2, drift: 6000 }, ease: 0.35,
+    win: ['sister', 'Good lines. Someone called the police on you tonight. Someone who races.'],
     rivals: [['Odds', 'wren', '#f4f1ea', 0.845], ['Fern', 'pip', '#6fc36a', 0.875], ['Lantern', 'yokai', '#ff9a3c', 0.835], ['Hush', 'wren', '#5b7f8c', 0.905]],
   },
   {
-    track: 'desert', title: 'Flat out', reward: 2200, need: { place: 1, time: 100 }, ease: 0.2,
-    lines: [
-      ['dust', 'Out here there’s no traffic, no police and no excuses. Just the clock and me.'],
-      ['marlo', 'It’s all top speed. Win it, and win it before the clock runs out, or Vesper won’t even look at you.'],
-      ['dust', 'Sun’s up in an hour, rookie. Be somewhere by then.'],
-    ],
-    win: ['dust', 'Go on. The coast’s that way. Vesper’s waiting.'],
+    night: 0, track: 'desert', title: 'Flat out', clock: '04:40', reward: 2200, need: { place: 1, time: 100 }, ease: 0.2,
+    win: ['dust', 'Go home and sleep, rookie. Tomorrow everyone will be looking for you.'],
     rivals: [['Bricks', 'brute', '#8a5a44', 0.875], ['Neon Jo', 'wren', '#ff4f9a', 0.895], ['Lantern', 'yokai', '#ff9a3c', 0.865], ['Mesa', 'brute', '#d9694a', 0.925]],
   },
   {
-    track: 'causeway', title: 'First light', reward: 4000, need: { place: 1 },
-    lines: [
-      ['vesper', 'You started tonight at the harbour in a borrowed spot. I was watching.'],
-      ['vesper', 'I’ve owned this road every sunrise for six years. Three laps. Then we’ll both know.'],
-      ['marlo', 'Whatever happens, they know your name now. Go and make them say it.'],
-    ],
-    win: ['vesper', 'Six years. …Same time tomorrow?'],
-    rivals: [['Static', 'yokai', '#33d0e8', 0.875], ['Hush', 'wren', '#5b7f8c', 0.915], ['Mesa', 'brute', '#d9694a', 0.905], ['Dockside', 'brute', '#ff7a3c', 0.855], ['Vesper', 'apogee', '#2b2a55', 0.875]],
+    night: 1, track: 'harbour', flip: true, title: 'Sirens at the docks', clock: '19:05', reward: 2400, need: { place: 2 }, ease: 0.35, police: { cars: 2, from: 700, heat: 0.4 },
+    win: ['dock', 'You raced us and them at the same time. Remind me not to owe you money.'],
+    rivals: [['Fern', 'pip', '#6fc36a', 0.86], ['Static', 'yokai', '#33d0e8', 0.855], ['Dockside', 'brute', '#ff7a3c', 0.875]],
+  },
+  {
+    night: 1, track: 'pass', flip: true, title: 'One road down', clock: '02:20', reward: 2800, need: { tips: 1 }, police: { cars: 3, from: 260, heat: 0.45 },
+    win: ['rourke', 'You stopped to see if my driver climbed out. Noted.'],
+    rivals: [],
+  },
+  {
+    night: 1, track: 'desert', flip: true, title: 'Long way round', clock: '04:05', reward: 3200, need: { place: 1 }, ease: 0.2, police: { cars: 2, from: 1300, heat: 0.5 },
+    win: ['dust', 'Right. I’m with you now. So is Dockside, and Dockside hates everyone.'],
+    rivals: [['Bricks', 'brute', '#8a5a44', 0.9], ['Lantern', 'yokai', '#ff9a3c', 0.88], ['Mesa', 'apogee', '#d9694a', 0.84]],
+  },
+  {
+    night: 1, track: 'causeway', title: 'Salt road', clock: '05:55', reward: 3400, need: { place: 1 }, laps: 2, ease: 0.25,
+    win: ['sister', 'Here. This is Vesper’s road.'],
+    rivals: [['Dockside', 'brute', '#ff7a3c', 0.86], ['Odds', 'wren', '#f4f1ea', 0.88], ['Neon Jo', 'wren', '#ff4f9a', 0.89], ['Hush', 'wren', '#5b7f8c', 0.91]],
+  },
+  {
+    night: 2, track: 'harbour', title: 'The yard', clock: '19:20', reward: 3600, need: { place: 1, drift: 4000 }, ease: 0.15,
+    win: ['dock', 'Good chairs, these.'],
+    rivals: [['Quill', 'wren', '#c9c4ff', 0.9], ['Ash', 'yokai', '#6b6f7a', 0.885], ['Sable', 'apogee', '#23242e', 0.83]],
+  },
+  {
+    night: 2, track: 'city', title: 'Every car they have', clock: '23:15', reward: 4500, need: { tips: 2 }, police: { cars: 4, from: 200, heat: 0.7 },
+    win: ['rourke', 'I’ve just listened to a very interesting tape. One race. The causeway, at dawn. I’ll look the other way. For a while.'],
+    rivals: [],
+  },
+  {
+    night: 2, track: 'causeway', title: 'First light', clock: '06:08', reward: 6000, need: { place: 1 }, police: { cars: 2, from: 6000, heat: 0.55 },
+    win: ['vesperFace', 'Six years in that helmet. …It’s a nice morning. I’d forgotten.'],
+    rivals: [['Static', 'yokai', '#33d0e8', 0.895], ['Hush', 'wren', '#5b7f8c', 0.92], ['Mesa', 'brute', '#d9694a', 0.915], ['Vesper', 'apogee', '#2b2a55', 0.885]],
   },
 ];
 
 export const DIFFICULTY = {
-  easy: { name: 'Easy', skill: 0.68, ease: 1, pay: 0.7 },
-  medium: { name: 'Medium', skill: 0.86, ease: 0.4, pay: 1 },
-  hard: { name: 'Hard', skill: 0.98, ease: 0, pay: 1.5 },
+  easy: { name: 'Easy', skill: 0.68, ease: 1, pay: 0.7, heat: 0.15 },
+  medium: { name: 'Medium', skill: 0.86, ease: 0.4, pay: 1, heat: 0.45 },
+  hard: { name: 'Hard', skill: 0.98, ease: 0, pay: 1.5, heat: 0.8 },
 };
 
 export const QUICK_RIVALS = [
@@ -75,9 +98,16 @@ export const QUICK_RIVALS = [
 
 export const PLAYER_START_MONEY = 0;
 
-export function describeNeed(need) {
-  const p = need.place === 1 ? 'Win the race' : `Finish in the top ${need.place}`;
-  if (need.drift) return `${p} with ${need.drift.toLocaleString('en')} drift points`;
-  if (need.time) return `${p} in under ${Math.floor(need.time / 60)}:${String(need.time % 60).padStart(2, '0')}`;
-  return p;
+export function describeNeed(need, police) {
+  if (!need.place) return `Get away from the police${need.tips ? ` and tip over ${need.tips === 1 ? 'one of their cars' : `${need.tips} of their cars`}` : ''}`;
+  let p = need.place === 1 ? 'Win the race' : `Finish in the top ${need.place}`;
+  if (need.drift) p += ` with ${need.drift.toLocaleString('en')} drift points`;
+  if (need.time) p += ` in under ${Math.floor(need.time / 60)}:${String(need.time % 60).padStart(2, '0')}`;
+  return police ? `${p}, and don’t get caught` : p;
+}
+
+// Everything the race needs to know about one story level
+export function levelSetup(i, trackById) {
+  const L = LEVELS[i], track = trackById(L.track, L.flip);
+  return { level: i, track, laps: L.laps || track.laps, rivals: L.rivals, need: L.need, ease: L.ease, police: L.police };
 }

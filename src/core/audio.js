@@ -11,7 +11,7 @@ const MUSIC = { menu: 'menuMusic', race: 'raceMusic', victory: 'victoryMusic', d
 const MUSIC_FADE = 0.8, WAIT = 4000, RETRY = 15000, KEEP_MUSIC = 2;
 const GROUPS = {
   menu: ['click', 'back', 'denied', 'transition', 'menuMusic', 'coin', 'unlockCar'],
-  race: ['engineIdle', 'engineAccel', 'engineRev', 'engineBraking', 'countdown', 'go', 'collision', 'gearShift', 'skid', 'boost', 'wind', 'scrape', 'lap', 'driftBonus', 'denied', 'coin', 'victory', 'defeat'],
+  race: ['engineIdle', 'engineAccel', 'engineRev', 'engineBraking', 'countdown', 'go', 'collision', 'gearShift', 'skid', 'boost', 'wind', 'scrape', 'lap', 'siren', 'driftBonus', 'denied', 'coin', 'victory', 'defeat'],
 };
 const ENGINE_LOOPS = ['engineIdle', 'engineAccel', 'engineRev', 'engineBraking', 'skid', 'boost', 'wind', 'scrape'];
 
@@ -304,7 +304,17 @@ export class GameAudio {
     this.speed(v, clamp(rpm / (s.rpm || 3500) * this.eng.pitch, 0.2, 4));
   }
 
+  // Police siren: loud when they are close. 0 switches it off
+  siren(near) {
+    if (!this.ctx) return;
+    if (!near) { if (this.sir) { this.fadeOut(this.sir, 0.5); this.sir = null; } return; }
+    this.sir ||= this.loop(SOUNDS.siren, this.bus[SOUNDS.siren.bus], { volume: 0 });
+    this.level(this.sir, near * SOUNDS.siren.volume, 0.2);
+  }
+  land(force = 6) { this.play('collision', clamp(0.1 + force * 0.04), 0.62 + Math.random() * 0.08); }
+
   stopEngine() {
+    this.siren(0);
     this.wantEngine = null;
     const e = this.eng;
     if (!e) return;

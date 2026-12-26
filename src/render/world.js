@@ -14,6 +14,7 @@ const hash = (x, y) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
 const noise = (x, y) => { const i = Math.floor(x), j = Math.floor(y), f = x - i, g = y - j, u = f * f * (3 - 2 * f), v = g * g * (3 - 2 * g); return (hash(i, j) * (1 - u) + hash(i + 1, j) * u) * (1 - v) + (hash(i, j + 1) * (1 - u) + hash(i + 1, j + 1) * u) * v; };
 const fbm = (x, y, n = 4) => { let s = 0, a = 0.5; for (let i = 0; i < n; i++) { s += a * noise(x, y); x = x * 2.03 + 17; y = y * 2.03 + 9; a /= 2; } return s; };
 const FAR = [0, -9999, 0];
+const behind = (m) => { m.onBeforeCompile = (s) => { s.vertexShader = s.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\ngl_Position.z = gl_Position.w * .99999;'); }; }; // drawn behind everything
 
 export class World {
   constructor(track, assets, q) {
@@ -31,10 +32,23 @@ export class World {
       key.shadow.normalBias = 0.06; key.shadow.bias = -0.0004; key.shadow.radius = 2.2; this.shadowR = R;
     }
     this.scene.add(key, key.target);
+    if (q.lite) this.softLight();
     this.paths();
     this.bounds(); this.sky(); this.backdrop(); this.lampList();
     this.terrain(); this.road(); this.barriers(); this.startLine(); this.cornerSigns(); this.lamps(); this.scenery(); this.forks = new Forks(this);
     if (this.t.rain) this.makeRain();
+  }
+
+  // Low graphics: one soft light from above and below stands in for the light of the whole sky
+  softLight() {
+    const L = this.look, img = this.A.sky.image, sky = new THREE.Color(L.fog), low = new THREE.Color(L.fog), n = [16, 8];
+    try {
+      const c = document.createElement('canvas'); [c.width, c.height] = n; const g = c.getContext('2d'); g.drawImage(img, 0, 0, img.width, img.height / 2, 0, 0, ...n); const d = g.getImageData(0, 0, ...n).data, px = new THREE.Color(), sum = [0, 0, 0];
+      for (let i = 0; i < d.length; i += 4) { px.setRGB(d[i] / 255, d[i + 1] / 255, d[i + 2] / 255, THREE.SRGBColorSpace); sum[0] += px.r; sum[1] += px.g; sum[2] += px.b; }
+      const k = n[0] * n[1]; sky.setRGB(...sum.map((v) => v / k)); const l = sky.r * 0.21 + sky.g * 0.72 + sky.b * 0.07; sky.lerp(px.setRGB(l, l, l), 1 - L.skySat).multiply(px.set(L.skyTint)).multiplyScalar(L.skyGain * 1.25);
+    } catch { /* keep the haze colour */ }
+    if (L.glow) sky.add(new THREE.Color(L.glow[0]).multiplyScalar(L.glow[1] * 0.4));
+    this.scene.add(new THREE.HemisphereLight(sky, low.multiplyScalar(0.7), Math.PI * L.env));
   }
 
   // Every point of every road, and for each stretch of main road how far away a side road is.
@@ -57,10 +71,10 @@ export class World {
   sky() {
     const L = this.look, d = new THREE.Vector3(...L.sun).normalize();
     this.skyMat = new THREE.ShaderMaterial({
-      side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false,
+      side: THREE.BackSide, depthWrite: false, fog: false,
       uniforms: { map: { value: this.A.sky }, off: { value: THREE.MathUtils.degToRad(L.skyAz) - Math.atan2(d.z, d.x) }, tint: { value: new THREE.Color(L.skyTint).multiplyScalar(L.skyGain) }, sat: { value: L.skySat }, fog: { value: new THREE.Color(L.fog) },
         sunDir: shared.uSunDir, haze: shared.uSunHaze, city: { value: new THREE.Color(L.glow?.[0] || '#000').multiplyScalar(L.glow?.[1] || 0) }, plain: { value: 0 } },
-      vertexShader: 'varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1. ); }',
+      vertexShader: 'varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1. ); gl_Position.z = gl_Position.w; }',
       fragmentShader: `varying vec3 d; uniform sampler2D map; uniform float off, sat, plain; uniform vec3 tint, fog, sunDir, haze, city;
         void main(){ vec3 n = normalize( d ); vec2 uv = vec2( ( atan( n.z, n.x ) + off ) / 6.2831853 + .5, asin( clamp( n.y, .002, 1. ) ) / 3.1415927 + .5 );
           vec3 c = texture2D( map, uv ).rgb; float l = dot( c, vec3( .2126, .7152, .0722 ) ); c = max( vec3( 0. ), mix( vec3( l ), c, sat ) ) * tint; c *= 1. + 3.5 * smoothstep( .45, 1., l );
@@ -72,7 +86,8 @@ export class World {
         }`,
     });
     this.dome = new THREE.Mesh(new THREE.SphereGeometry(900, 48, 24), this.skyMat);
-    this.dome.renderOrder = -10; this.dome.frustumCulled = false; this.scene.add(this.dome);
+    this.dome.renderOrder = 50; // after the world, so only the sky you can see is worked out
+    this.dome.frustumCulled = false; this.scene.add(this.dome);
   }
 
   // Hills or a skyline too far away to drive to. Moves with the camera, like the sky.
@@ -86,8 +101,8 @@ export class World {
           for (let x = -10; x < w;) { const bw = 14 + r() * 40, bh = h * (0.25 + r() ** 2 * 0.72); g.fillStyle = `rgb(${10 + r() * 8},${12 + r() * 8},${24 + r() * 14})`; g.fillRect(x, h - bh, bw, bh);
             for (let y = h - bh + 4; y < h; y += 5) for (let q = x + 3; q < x + bw - 3; q += 4) if (r() < 0.24) { g.fillStyle = r() < 0.7 ? `rgba(255,${190 + r() * 40},${120 + r() * 60},${0.35 + r() * 0.6})` : 'rgba(170,210,255,.7)'; g.fillRect(q, y, 2, 2.4); } x += bw + (r() < 0.2 ? 14 : 1); }
         }, { repeat: true });
-        tex.repeat.x = 3; const m = new THREE.Mesh(new THREE.CylinderGeometry(R, R, H, 48, 1, true).translate(0, H / 2 - 24, 0), new THREE.MeshBasicMaterial({ map: tex, color: new THREE.Color(k, k, k), side: THREE.BackSide, alphaTest: 0.5, depthWrite: false, depthTest: false, fog: false }));
-        m.renderOrder = -9 + k; m.frustumCulled = false; this.dome.add(m);
+        tex.repeat.x = 3; const m = new THREE.Mesh(new THREE.CylinderGeometry(R, R, H, 48, 1, true).translate(0, H / 2 - 24, 0), new THREE.MeshBasicMaterial({ map: tex, color: new THREE.Color(k, k, k), side: THREE.BackSide, alphaTest: 0.5, depthWrite: false, fog: false })); behind(m.material);
+        m.renderOrder = 51 + k; m.frustumCulled = false; this.dome.add(m);
       }
       return;
     }
@@ -96,7 +111,7 @@ export class World {
       for (let i = 0; i <= n; i++) { const w = (i / n) * Math.PI * 2, cx = Math.cos(w), cz = Math.sin(w), rid = 1 - Math.abs(fbm(cx * 3.1 + k * 7 + 20, cz * 3.1 + 40, 5) * 2 - 1), h = -14 + H * rid ** 1.6 * (0.55 + 0.6 * fbm(cx * 1.2 + 9, cz * 1.2 + k * 3, 2));
         pos.push(cx * R, -60, cz * R, cx * R, h, cz * R); col.push(...fog.toArray(), ...a.toArray()); if (i < n) { const v = i * 2; idx.push(v, v + 1, v + 2, v + 1, v + 3, v + 2); } }
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx);
-      const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, fog: false, depthWrite: false, depthTest: false })); m.renderOrder = -9 + k * 0.1; m.frustumCulled = false; this.dome.add(m);
+      const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, fog: false, depthWrite: false })); behind(m.material); m.renderOrder = 51 + k * 0.1; m.frustumCulled = false; this.dome.add(m);
     }
   }
 
@@ -147,7 +162,7 @@ export class World {
   }
 
   terrain() {
-    const S = this.A.surface, pad = 330, b = this.box, w = b.max.x - b.min.x + pad * 2, h = b.max.y - b.min.y + pad * 2, cell = this.q.normals ? 9 : 13;
+    const S = this.A.surface, pad = 330, b = this.box, w = b.max.x - b.min.x + pad * 2, h = b.max.y - b.min.y + pad * 2, cell = this.q.cell;
     const g = new THREE.PlaneGeometry(w, h, Math.ceil(w / cell), Math.ceil(h / cell)); g.rotateX(-Math.PI / 2); g.translate(this.mid.x, 0, this.mid.y);
     const p = g.attributes.position, uv = g.attributes.uv;
     for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i); p.setY(i, this.groundY(x, z)); uv.setXY(i, x / 5, z / 5); }
@@ -165,8 +180,8 @@ export class World {
   }
 
   sea() {
-    const m = light(new THREE.MeshStandardMaterial({ color: this.kind === 'coast' ? '#0d3a44' : '#171d2a', roughness: 0.16, metalness: 0.1, envMapIntensity: 1.35 }), { head: false,
-      normal: `{ vec2 p = vWorld.xz; float d = length( cameraPosition - vWorld ); vec2 g = vec2( 0. ); float a = 1.; vec2 f = vec2( .16, .11 ); for ( int i = 0; i < 4; i ++ ) { vec2 q = p * f + uTime * vec2( .35, .22 ) * ( 1. + float( i ) * .4 ); float e = .25, h = kn( q ); g += vec2( kn( q + vec2( e, 0. ) ) - h, kn( q + vec2( 0., e ) ) - h ) * a * ( 1. - smoothstep( 40. * a + 30., 400. * a + 80., d ) ); f = vec2( f.y, -f.x ) * 2.1; a *= .72; }
+    const m = light(new THREE.MeshStandardMaterial({ color: this.kind === 'coast' ? '#0d3a44' : '#171d2a', roughness: 0.16, metalness: 0.1, envMapIntensity: 1.35 }), { head: false, full: true,
+      normal: `{ vec2 p = vWorld.xz; float d = length( cameraPosition - vWorld ); vec2 g = vec2( 0. ); float a = 1.; vec2 f = vec2( .16, .11 ); for ( int i = 0; i < ${this.q.lite ? 2 : 4}; i ++ ) { vec2 q = p * f + uTime * vec2( .35, .22 ) * ( 1. + float( i ) * .4 ); float e = .25, h = kn( q ); g += vec2( kn( q + vec2( e, 0. ) ) - h, kn( q + vec2( 0., e ) ) - h ) * a * ( 1. - smoothstep( 40. * a + 30., 400. * a + 80., d ) ); f = vec2( f.y, -f.x ) * 2.1; a *= .72; }
         normal = normalize( ( viewMatrix * vec4( normalize( vec3( -g.x * .75, 1., -g.y * .75 ) ), 0. ) ).xyz ); }`,
       surface: 'roughnessFactor = mix( .10, .34, smoothstep( 60., 700., length( cameraPosition - vWorld ) ) );' });
     this.water = new THREE.Mesh(new THREE.PlaneGeometry(4200, 4200).rotateX(-Math.PI / 2), m); this.water.position.set(this.mid.x, -1.6, this.mid.y); this.scene.add(this.water);
@@ -227,7 +242,9 @@ export class World {
     const L = this.look, W = ROAD_HALF, S = this.A.surface, q = this.q, city = this.kind === 'city';
     const m = this.mat(S.asphalt, { roughness: 1, color: '#b9b9bd', normalScale: new THREE.Vector2(0.8, 0.8) }, this.roadKit({
       uniforms: { uLine: { value: new THREE.Color(L.line) } }, frag: 'uniform vec3 uLine; float wetness, painted;',
-      color: `{ float x = vRoad.x, s = vRoad.y, e = fwidth( x ) + .004, es = fwidth( s ) + .01; vec2 r = vRoad;
+      color: q.lite ? `{ vec2 r = vRoad; float ax = abs( r.x ), e = fwidth( r.x ) + .004, es = fwidth( r.y ) + .01, c = fract( r.y / 12. ) * 12.; diffuseColor.rgb *= mix( .74, 1.14, kn( r * vec2( .3, .05 ) ) );
+        float edge = smoothstep( .085 + e, .085, abs( ax - 7.45 ) ), mid = smoothstep( .075 + e, .075, abs( ax - .17 ) ), dash = smoothstep( .07 + e, .07, abs( ax - 4. ) ) * smoothstep( 0., es, c ) * smoothstep( 3.6 + es, 3.6, c );
+        diffuseColor.rgb = mix( diffuseColor.rgb, mix( uLine, ${city || this.kind === 'pass' ? 'vec3( .85, .55, .07 )' : 'uLine'}, mid ) * .8, max( edge, max( mid, dash ) ) * .85 ); wetness = uWet * .5; painted = 0.; diffuseColor.rgb *= mix( 1., .6, wetness ); }` : `{ float x = vRoad.x, s = vRoad.y, e = fwidth( x ) + .004, es = fwidth( s ) + .01; vec2 r = vRoad;
         float tone = mix( .74, 1.14, kn( r * vec2( .22, .045 ) ) * .6 + kn( r * vec2( .9, .35 ) ) * .4 );
         diffuseColor.rgb = mix( diffuseColor.rgb, texture2D( map, vMapUv.yx * .31 + .17 ).rgb * diffuse, .4 ) * tone;
         // repairs, sealed cracks, and the darker lines tyres leave
@@ -269,7 +286,7 @@ export class World {
       this.posts(4, WALL + 0.16, [0.12, 1.1, 0.14], 0.2, '#8b8f95');
     }
   }
-  posts(gap, off, size, y, color) {
+  posts(gap, off, size, y, color) { if (this.q.lite) gap *= 2;
     const list = this.along(gap, off), m = new THREE.InstancedMesh(box(...size), light(new THREE.MeshStandardMaterial({ color, metalness: 0.7, roughness: 0.5 })), list.length), o = new THREE.Object3D();
     list.forEach((p, i) => { o.position.set(p.x, p.y + y, p.z); o.rotation.y = p.ry; o.updateMatrix(); m.setMatrixAt(i, o.matrix); }); m.frustumCulled = false; this.scene.add(m);
   }

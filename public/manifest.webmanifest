@@ -1,7 +1,7 @@
 {
   "name": "Mini Street Racer",
   "short_name": "Street Racer",
-  "description": "A small arcade street-racing game. Five races, one night.",
+  "description": "A small arcade street-racing game. Twelve races over three nights, police chases and jumps.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

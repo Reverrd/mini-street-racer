@@ -11,11 +11,14 @@ import { Input } from './core/input.js';
 import { Race, autopilot } from './game/race.js';
 import { carById } from './data/cars.js';
 import { trackById } from './data/tracks.js';
-import { LEVELS, DIFFICULTY, QUICK_RIVALS } from './data/story.js';
+import { LEVELS, DIFFICULTY, QUICK_RIVALS, PEOPLE, HEROES, levelSetup } from './data/story.js';
+import * as scenes from './data/scenes.js';
+import { CutScene, loadCast } from './render/cutscene.js';
 import { Studio } from './render/studio.js';
 import { RaceView, loadRace, CAMERAS } from './render/raceView.js';
 import { Post } from './render/post.js';
-import { LEVELS as QUALITY, ORDER, guess, levelFor } from './render/quality.js';
+import { release } from './render/assets.js';
+import { LEVELS as QUALITY, ORDER, probe, levelFor } from './render/quality.js';
 import { Lesson, STEPS } from './game/lesson.js';
 import { Hud } from './ui/hud.js';
 import * as screens from './ui/screens.js';
@@ -25,12 +28,13 @@ const ui = $('#ui'), wipe = $('#wipe');
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
-const TIPS = ['Brake while turning to start a drift.', 'Boost refills as you drive. Drifting fills it faster.', 'Save boost for the long straights.', 'The inside line is shorter. Clip the kerb.', 'A long slide beats three short ones.', 'Watch the signs where the road splits. A red cross means that way is closed.', 'Swerve hard into a rival at speed to roll it over.', 'You can smash through a roadblock, but it costs you most of your speed.'];
-const BACK = { story: 'menu', quick: 'menu', garage: 'menu', settings: 'menu', tracks: 'quick', pick: 'quick', brief: 'story', welcome: 'menu', app: 'menu', taught: 'menu' };
+const TIPS = ['Brake while turning to start a drift.', 'Boost refills as you drive. Drifting fills it faster.', 'Save boost for the long straights.', 'The inside line is shorter. Clip the kerb.', 'A long slide beats three short ones.', 'Watch the signs where the road splits. A red cross means that way is closed.', 'One hit only rocks a rival. Hit it again before it settles to roll it over.', 'Hit a ramp fast and straight. A long jump fills your boost.', 'In a chase, never let them stop you. The Busted bar fills when you’re slow.', 'Tip a police car over and the rest hang back for a while.', 'You can smash through a roadblock, but it costs you most of your speed.'];
+const BACK = { story: 'menu', quick: 'menu', garage: 'menu', settings: 'menu', tracks: 'quick', pick: 'quick', brief: 'story', who: 'story', welcome: 'menu', app: 'menu', taught: 'menu' };
 
 let renderer, studio, hud, input;
 let screen = 'menu', data = {}, view = null, race = null, setup = null;
 let lesson = null, paused = false, busy = false, upright = false, finishing = 0, resultsShown = false;
+let cut = null, cast = null; // the story scene on screen, and the people in this race's scenes
 let post = null, built = null, box = new Gearbox(), autoLevel = 'medium';
 let scale = 1, slow = 0, frames = 0, dbg = null;
 
@@ -85,6 +89,7 @@ async function leaveRace(then) {
 }
 
 function endRace() {
+  cut?.dispose(); for (const f of Object.values(cast?.files || {})) f.g.dispose(); cut = cast = null;
   view?.dispose(); view = null; race = null; lesson = null; paused = false;
   input.enabled = false; input.clear(); hud.hide(); audio.stopEngine(); audio.ambience(null); closeOverlay();
 }
@@ -94,13 +99,12 @@ function closeOverlay() { $('#overlay')?.remove(); }
 
 // ---------- races ----------
 function storySetup(level) {
-  const L = LEVELS[level], track = trackById(L.track);
-  return { level, track, laps: track.laps, playerCar: save.car, rivals: L.rivals, need: L.need, ease: L.ease };
+  return { ...levelSetup(level, trackById), playerCar: save.car };
 }
 function quickSetup() {
   const q = save.quick, d = DIFFICULTY[q.difficulty];
   return {
-    quick: true, track: trackById(q.track), laps: q.laps, playerCar: q.car, need: { place: 1 }, ease: d.ease,
+    quick: true, track: trackById(q.track), laps: q.laps, playerCar: q.car, need: { place: 1 }, ease: d.ease, police: q.police ? { cars: 2, from: 500, heat: d.heat } : null,
     rivals: QUICK_RIVALS.map((r, i) => [...r, d.skill - 0.05 + i * 0.018]),
   };
 }
@@ -111,7 +115,30 @@ function lessonSetup() {
 }
 function learned() { if (!save.taught) { save.taught = true; persist(); } }
 
-async function startRace(s) {
+// ---------- story scenes ----------
+const scenesOf = (s) => (s.level == null || !save.settings.scenes ? [] : [scenes.before[s.level], scenes.after[s.level], ...(s.police ? [scenes.caught] : [])]);
+function makeScene(script) {
+  return new CutScene(view, script, cast, { calm: calm.matches, siren: (n) => audio.siren(n), say: (who, text, phone) => { const n = $('#ui .caption'); if (n) n.innerHTML = screens.caption(who && PEOPLE[who === 'you' ? save.hero : who], text, phone); } });
+}
+let afterCut = null;
+function rollScene(script, then) { ui.innerHTML = screens.scene(); screen = 'scene'; hud.hide(); cut = makeScene(script); view.still = true; afterCut = then; }
+function sceneOver(quiet) {
+  if (!cut || busy) return; const then = afterCut; busy = true; const close = () => { cut?.dispose(); cut = null; view.still = false; then(); };
+  (quiet ? Promise.resolve(close()) : transition(close)).then(() => { busy = false; });
+}
+
+function beginRace() {
+  ui.innerHTML = ''; screen = 'race';
+  paused = false; finishing = 0; stopShot(); lastShot = -99; resultsShown = false; slow = frames = 0;
+  document.activeElement?.blur();
+  input.clear(); input.enabled = true;
+  hud.start(race, save.settings.units, save.settings.autoGas);
+  box.reset(); audio.startEngine(1.25 - race.player.spec.top / 200, race.player.spec.kind);
+  audio.ambience(setup.track.theme.kind); audio.playMusic({ id: 'race', track: setup.track.id });
+  checkOrientation();
+}
+
+async function startRace(s, opening = false) {
   if (busy) return;
   busy = true; setup = s;
   audio.transition(); audio.playMusic(null);
@@ -128,26 +155,20 @@ async function startRace(s) {
     if (built !== level()) setLevel(); // Auto may have changed level since the effects were built
     race = new Race(s);
     lesson = s.lesson ? new Lesson(race) : null;
+    release(s.track.theme.kind); trimmed = 0; capped = false; before = 0;
     const q = QUALITY[level()], bar = (n) => { const b = $('.loadbar i'); if (b) b.style.transform = `scaleX(${n})`; };
-    const files = await loadRace(race, q, (n) => bar(n * 0.7));
+    const acts = scenesOf(s), [files, folk] = await Promise.all([loadRace(race, q, (n) => bar(n * 0.7)), acts.length ? loadCast(acts, save.hero || HEROES[0]) : null]);
     await wait(30);
     view = new RaceView(race, files, renderer, { q, shake: save.settings.shake && !calm.matches, camera: save.settings.camera });
     renderer.toneMappingExposure = view.look.exposure;
     resize(); await view.prepare(); bar(0.9);
     view.update(0.001);
     draw(view.scene, view.camera, view.frameInfo()); // first frame uploads the pictures while the loading screen still covers it
+    cast = folk; const first = opening && cast && scenes.before[s.level];
+    if (first) { cut = makeScene(first); cut.update(0.001); draw(view.scene, view.camera, view.frameInfo()); cut.dispose(); cut = null; } // the actors' pictures too
     bar(1); await sounds;
     await wait(Math.max(0, 1200 - (performance.now() - t0)));
-    await transition(() => {
-      ui.innerHTML = ''; screen = 'race';
-      paused = false; finishing = 0; stopShot(); lastShot = -99; resultsShown = false; slow = frames = 0;
-      document.activeElement?.blur();
-      input.clear(); input.enabled = true;
-      hud.start(race, save.settings.units, save.settings.autoGas);
-      box.reset(); audio.startEngine(1.25 - race.player.spec.top / 200, race.player.spec.kind);
-      audio.ambience(s.track.theme.kind); audio.playMusic({ id: 'race', track: s.track.id });
-      checkOrientation();
-    });
+    await transition(() => { if (!first) return beginRace(); audio.ambience(s.track.theme.kind); audio.playMusic(MENU_MUSIC); rollScene(first, beginRace); });
   } catch (e) {
     console.error(e);
     endRace(); show('menu');
@@ -207,8 +228,13 @@ function handleEvents() {
       case 'bump': if (race.time - (view.lastBump || -1) > 0.15) { audio.hit(e.force * 0.7); view.kick(e.force * 0.03); } view.lastBump = race.time; break;
       case 'fork': { const { f } = e, open = f.blocked && ((f.blocked === 'main') === (f.side > 0) ? 'right' : 'left'); open ? (hud.say(`Road closed. Keep ${open}`, false, 2.6, open), audio.deny()) : hud.say('Both roads open. Take your pick', false, 2.2); break; }
       case 'smash': audio.hit(Math.min(20, e.force * 0.45)); view.smash(e.f, e.car, e.force); buzz(12); break;
+      case 'rock': audio.hit(12); view.kick(0.25); view.wallHit(e.car, 7); if (!shot) hud.say(e.k > 0.55 ? 'Nearly over. Hit it again' : 'It’s rocking. Hit it again', false, 1.3); break;
+      case 'launch': audio.gear(false); break;
+      case 'land': audio.land(e.force); view.land(e.car, e.force); buzz(e.force * 1.5); if (e.air > 0.8 && !lesson && !shot) hud.say(`${e.air.toFixed(1)} s in the air`, false, 1.2); break;
+      case 'police': hud.say(race.need.place ? 'Police! Don’t let them stop you' : 'Here they come', false, 2.6); audio.deny(); break;
+      case 'busted': stopShot(); audio.siren(0); hud.shout('Busted'); input.enabled = false; finishing = 2.6; audio.lose(); audio.playMusic(null); break;
       case 'flip': audio.hit(18); view.kick(0.5); buzz(12); hud.say(`${e.car.name} rolled over. Boost +25%`, false, 2.4); if (save.settings.slowmo && !calm.matches && screen === 'race' && !shot && race.time - lastShot > 8) { shot = { t: 0 }; lastShot = race.time; view.tipShot(e.car, e.dir); $('#hud').classList.add('cine'); } break;
-      case 'finish': stopShot(); hud.shout('Finish'); input.enabled = false; finishing = 2.8; race.results().won ? audio.win() : audio.lose(); audio.playMusic(null); break;
+      case 'finish': stopShot(); audio.siren(0); hud.shout('Finish'); input.enabled = false; finishing = 2.8; race.results().won ? audio.win() : audio.lose(); audio.playMusic(null); break;
     }
   }
   E.length = 0;
@@ -224,15 +250,22 @@ function endLesson() {
   ui.querySelector('.btn.main')?.focus({ preventScroll: true });
 }
 
+// A win, or being caught, plays its scene before the results
+function wrapUp() {
+  const r = race.results(), s = setup, script = s.level == null || !cast ? null : r.busted ? scenes.caught : r.won ? scenes.after[s.level] : null;
+  if (!script || busy) return finishRace();
+  resultsShown = true; busy = true; transition(() => { audio.stopEngine(); audio.playMusic(MENU_MUSIC); rollScene(script, finishRace); }).then(() => { busy = false; });
+}
+
 function finishRace() {
   resultsShown = true;
   const r = race.results(), s = setup;
   let pay = 0, note, quote, finale = false;
-  if (r.bestLap && (!save.best[s.track.id] || r.bestLap < save.best[s.track.id])) save.best[s.track.id] = r.bestLap;
+  if (r.bestLap && !s.track.flip && (!save.best[s.track.id] || r.bestLap < save.best[s.track.id])) save.best[s.track.id] = r.bestLap;
   if (s.quick) {
     const owned = save.cars.includes(s.playerCar), base = [0, 300, 200, 140, 90, 60, 40][r.place];
-    pay = owned ? Math.round((base * DIFFICULTY[save.quick.difficulty].pay * s.laps) / 2 / 10) * 10 : 0;
-    note = owned ? 'prize money' : 'no prize money in a loan car';
+    pay = owned && !r.busted ? Math.round((base * DIFFICULTY[save.quick.difficulty].pay * s.laps) / 2 / 10) * 10 : 0;
+    note = r.busted ? 'caught, so no prize money' : owned ? 'prize money' : 'no prize money in a loan car';
   } else {
     const L = LEVELS[s.level], first = s.level === save.level;
     if (r.won) {
@@ -240,9 +273,10 @@ function finishRace() {
       note = first ? 'first win' : 'repeat win';
       quote = L.win; finale = s.level === LEVELS.length - 1;
       if (first) save.level++;
-    } else { pay = Math.max(40, 140 - r.place * 20); note = 'for finishing'; }
+    } else { pay = Math.max(40, 140 - r.place * 20); note = 'for finishing'; if (r.busted) { pay = 40; note = 'for trying'; } }
   }
   save.money += pay;
+  if (save.learned && --save.learned.races <= 0) save.learned = null;
   persist();
   if (pay) audio.coin();
   hud.hide(); audio.stopEngine();
@@ -255,13 +289,15 @@ function finishRace() {
 const ACTS = {
   go: (d) => go(d.to),
   back: () => go(BACK[screen] || 'menu'),
-  level: (d) => show('brief', { level: +d.i, line: 0 }),
-  line: () => { const L = LEVELS[data.level]; if (screen === 'brief' && data.line < L.lines.length - 1) show('brief', { level: data.level, line: data.line + 1 }); },
-  'start-story': () => startRace(storySetup(data.level)),
+  level: (d) => show(save.hero ? 'brief' : 'who', { level: +d.i }),
+  hero: (d) => { save.hero = d.id; persist(); show('brief', { level: data.level }); },
+  'scene-next': () => cut?.next(),
+  'scene-skip': () => sceneOver(),
+  'start-story': () => startRace(storySetup(data.level), save.settings.scenes),
   'start-quick': () => startRace(quickSetup()),
   lesson: () => startRace(lessonSetup()),
   'skip-lesson': (d) => { learned(); go(d.to); },
-  'next-level': () => { const n = setup.level + 1; leaveRace(() => show('brief', { level: n, line: 0 })); },
+  'next-level': () => { const n = setup.level + 1; leaveRace(() => show('brief', { level: n })); },
   ending: () => leaveRace(() => show('ending')),
   track: (d) => { save.quick.track = d.id; persist(); show('quick'); },
   'view-car': (d) => refresh({ view: d.id }),
@@ -275,12 +311,12 @@ const ACTS = {
   },
   deny: () => audio.deny(),
   set: (d) => {
-    const q = screen === 'quick', target = q ? save.quick : save.settings;
+    const q = screen === 'quick', target = q ? save.quick : d.k === 'hero' ? save : save.settings;
     target[d.k] = d.k === 'laps' ? +d.v : d.v === 'true' ? true : d.v === 'false' ? false : d.v;
     persist();
     if (d.k === 'tilt') useTilt();
     if ($('#overlay .sheet')) { overlay(screens.pause(!!lesson)); return $(`#overlay [data-k=${d.k}][data-v="${d.v}"]`)?.focus({ preventScroll: true }); }
-    if (d.k === 'quality') setLevel();
+    if (d.k === 'quality') { if (d.v === 'auto') { save.learned = null; persist(); autoLevel = guessed; } setLevel(); }
     if (d.k === 'muted') audio.setVolumes(save.settings);
     refresh();
   },
@@ -317,6 +353,7 @@ function bindUI() {
   addEventListener('keydown', (e) => {
     // defaultPrevented: the race already used this key, e.g. Escape to pause
     if (e.defaultPrevented || input.enabled || busy) return;
+    if (screen === 'scene') { if (e.code === 'Escape') sceneOver(); else if (['Space', 'Enter', 'ArrowRight'].includes(e.code) && !e.repeat) { e.preventDefault(); cut?.next(); } return; }
     if (e.code === 'Escape') {
       if ($('#overlay .sheet') && race && paused) setPaused(false);
       else if (BACK[screen]) go(BACK[screen]);
@@ -357,7 +394,7 @@ function resize() {
 
 const level = () => levelFor(save.settings.quality, autoLevel);
 function makeStudio() {
-  built = level(); const q = QUALITY[built]; post?.dispose(); post = q.post ? new Post({ ...q }) : null; renderer.shadowMap.enabled = q.shadow > 0;
+  built = level(); const q = QUALITY[built]; document.documentElement.classList.toggle('lite', !!q.lite); post?.dispose(); post = q.post ? new Post({ ...q }) : null; renderer.shadowMap.enabled = q.shadow > 0;
   studio = new Studio(renderer, q);
 }
 function setLevel() { scale = 1; capped = false; before = 0; const car = studio.spec; makeStudio(); studio.setCar(car); resize(); frameStudio(); }
@@ -368,30 +405,36 @@ function draw(scene, camera, fx = {}) {
   if (post) post.render(renderer, scene, camera, fx); else { renderer.setRenderTarget(null); renderer.render(scene, camera); }
 }
 
-// Auto quality: if frames run long, drop resolution a step at a time. If a drop doesn't make
-// frames faster, the device is capped (battery saver, say), so restore it and stop trying.
-let before = 0, capped = false;
+// Auto quality: about every second and a half, look at how long frames take. If too long, first soften the
+// picture, then draw less scenery, then use a lower level from the next race on (remembered for a few races).
+// If nothing helps and frames are steady, the device is holding speed down itself (battery saver): put it back.
+let before = 0, capped = false, trimmed = 0, guessed = 'medium';
 function watchSpeed(ms) {
-  if (save.settings.quality !== 'auto' || capped || ms > 200) return;
-  slow += ms; frames++;
-  if (frames < 60) return;
-  const avg = slow / frames; slow = frames = 0;
-  if (before && avg > before * 0.93) { capped = true; scale = Math.min(1, scale / 0.84); resize(); return; }
-  before = 0;
-  if (avg > 22 && scale > 0.6) { before = avg; scale = Math.max(0.6, scale * 0.84); resize(); }
-  else if (avg > 30 && scale <= 0.6 && ORDER.indexOf(autoLevel) > 0) autoLevel = ORDER[ORDER.indexOf(autoLevel) - 1]; // the next race loads one level lower
+  if (save.settings.quality !== 'auto' || capped) return;
+  slow += Math.min(ms, 250); frames++; // one long hiccup should not decide, but a device that is always slow must
+  if (slow < 1500 || frames < 6) return;
+  const avg = slow / frames, helped = !before || avg < before * 0.93; slow = frames = before = 0;
+  if (avg <= 22) return;
+  if (scale > 0.6 && helped) { before = avg; scale = avg > 45 ? 0.6 : Math.max(0.6, scale * 0.84); if (avg > 45) view.trim(trimmed = 1); return resize(); }
+  if (trimmed < 2) { before = avg; return view.trim(++trimmed); }
+  if (!helped && avg < 36) { capped = true; scale = 1; view.trim(0); return resize(); }
+  capped = true; const i = ORDER.indexOf(autoLevel);
+  if (avg > 27 && i > 0) { autoLevel = ORDER[i - 1]; scale = 1; save.learned = { level: autoLevel, races: 10 }; persist(); }
 }
 
 let last = performance.now();
 function frame(now) {
   requestAnimationFrame(frame);
+  if (!race && built === 'low' && now - last < 30) return; // menus need no more than 30 pictures a second
   if (resized) resize();
   const ms = now - last; last = now;
   tick(Math.min(0.05, Math.max(0, ms / 1000)), ms);
 }
 
 function tick(dt, ms = 16, show = true) {
-  if (race && view && screen !== 'loading') {
+  if (cut && screen === 'scene') {
+    cut.update(dt); if (cut.done) sceneOver(); if (show) draw(view.scene, view.camera, view.frameInfo());
+  } else if (race && view && screen !== 'loading') {
     if (!paused) {
       dt = pace(dt); const controls = screen === 'taught' || shot ? autopilot(race.player, race.track, shot ? 0.9 : 0.5) : dbg?.bot ? autopilot(race.player, race.track, dbg.bot) : input.read(save.settings);
       const n = Math.ceil(dt / 0.0125);
@@ -404,8 +447,9 @@ function tick(dt, ms = 16, show = true) {
         hud.teach(lesson, STEPS, { touch: input.isTouch, mouse: input.mouseOn, tilt: input.tiltOn, autoGas: input.isTouch && save.settings.autoGas, mph: save.settings.units === 'mph' });
         if (lesson.finished) endLesson();
       }
+      if (race.police?.on && race.state === 'racing') audio.siren(Math.max(0.12, 1 - race.police.gap / 160));
       if (screen === 'race') { hud.steer(input); hud.update(race, gears); watchSpeed(ms); }
-      if (finishing > 0 && !resultsShown && (finishing -= dt) <= 0) finishRace();
+      if (finishing > 0 && !resultsShown && (finishing -= dt) <= 0) wrapUp();
     }
     if (show) draw(view.scene, view.camera, view.frameInfo());
   } else if (screen !== 'loading') {
@@ -415,8 +459,11 @@ function tick(dt, ms = 16, show = true) {
 }
 
 async function boot() {
+  const touch = matchMedia('(pointer: coarse)').matches;
+  autoLevel = guessed = probe(touch);
+  if (save.learned?.races > 0 && ORDER.indexOf(save.learned.level) < ORDER.indexOf(guessed)) autoLevel = save.learned.level;
   try {
-    renderer = new THREE.WebGLRenderer({ canvas: $('#view'), antialias: true, powerPreference: 'high-performance' });
+    renderer = new THREE.WebGLRenderer({ canvas: $('#view'), antialias: guessed === 'low' && touch, powerPreference: 'high-performance' });
     renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
   } catch {
     ui.innerHTML = screens.fatal('This browser has 3D graphics (WebGL) turned off. Turn it on or try another browser, then reload.');
@@ -428,14 +475,14 @@ async function boot() {
   await Promise.race([document.fonts.load('900 40px "Anybody Variable"').catch(() => {}), wait(1500)]);
   input = new Input();
   hud = new Hud($('#hud'), input);
-  autoLevel = guess(renderer.getContext(), input.isTouch); makeStudio();
+  makeStudio();
   audio.setVolumes(save.settings); audio.playMusic(MENU_MUSIC);
   bindUI(); resize(); show('menu');
   offline.onchange = () => { if (screen === 'menu' || screen === 'settings') refresh(); };
   install.onchange = () => { if (screen === 'app') refresh(); };
   startOffline();
   if (import.meta.env.DEV) {
-    dbg = window.__msr = { bot: 0, audio, tick, save, input, renderer, get studio() { return studio; }, get race() { return race; }, get view() { return view; }, get screen() { return screen; }, get scale() { return scale; }, get level() { return level(); }, get post() { return post; }, THREE, startRace, storySetup, quickSetup, lessonSetup, get lesson() { return lesson; } };
+    dbg = window.__msr = { bot: 0, audio, tick, save, input, renderer, get studio() { return studio; }, get race() { return race; }, get view() { return view; }, get screen() { return screen; }, get scale() { return scale; }, get level() { return level(); }, get post() { return post; }, THREE, startRace, storySetup, quickSetup, lessonSetup, rollScene, scenes, get cut() { return cut; }, get lesson() { return lesson; } };
   }
   requestAnimationFrame(frame);
 }

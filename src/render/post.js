@@ -16,8 +16,9 @@ export class Post {
 
   build() {
     const q = this.q, H = { type: THREE.HalfFloatType, depthBuffer: false };
-    this.scene = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: q.msaa, depthTexture: new THREE.DepthTexture(4, 4, THREE.UnsignedIntType) });
-    const depth = this.scene.depthTexture;
+    const deep = q.ao || q.ssr || q.blur; // only these effects need to read distances
+    this.scene = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: q.msaa, ...(deep && { depthTexture: new THREE.DepthTexture(4, 4, THREE.UnsignedIntType) }) });
+    const depth = this.scene.depthTexture || null;
     if (q.ao) {
       this.aoRT = [0, 1].map(() => new THREE.WebGLRenderTarget(4, 4, { depthBuffer: false }));
       this.ao = pass(`${DEPTH} void main(){
@@ -60,12 +61,22 @@ export class Post {
     this.up = pass(`uniform sampler2D t; uniform vec2 px; void main(){ vec3 c = texture2D( t, vUv ).rgb * 4.; c += ( texture2D( t, vUv + vec2( px.x, 0. ) ).rgb + texture2D( t, vUv - vec2( px.x, 0. ) ).rgb + texture2D( t, vUv + vec2( 0., px.y ) ).rgb + texture2D( t, vUv - vec2( 0., px.y ) ).rgb ) * 2.;
       c += texture2D( t, vUv + px ).rgb + texture2D( t, vUv - px ).rgb + texture2D( t, vUv + vec2( px.x, -px.y ) ).rgb + texture2D( t, vUv + vec2( -px.x, px.y ) ).rgb; gl_FragColor = vec4( c / 16. * .85, 1. ); }`, { t: u(null), px: u(new THREE.Vector2()) });
     this.up.material.blending = THREE.AdditiveBlending; this.up.material.transparent = true;
-    const f = pass(`${DEPTH} uniform sampler2D t, tBloom; uniform mat4 back; uniform float glow, blur, keep, boost; 
+    const f = pass(`${DEPTH} uniform sampler2D t, tBloom; uniform mat4 back; uniform float glow, blur, keep, boost;
+      vec3 sq( vec2 uv ) { vec3 c = texture2D( t, uv ).rgb; return c / ( 1. + max( c.r, max( c.g, c.b ) ) ); } // brights squeezed, so edges against lamps smooth out too
       void main(){ vec3 c;
       #ifdef BLUR
         float d = texture2D( tDepth, vUv ).x; vec4 q = back * vec4( vUv * 2. - 1., d * 2. - 1., 1. ); vec2 vel = ( vUv - ( q.xy / q.w * .5 + .5 ) ) * blur; float z = -viewZ( vUv );
         vel *= smoothstep( keep, keep + 5., z ); float l = length( vel ); if ( l > .022 ) vel *= .022 / l;
         float j = ign( gl_FragCoord.xy ) - .5; c = vec3( 0. ); for ( int i = 0; i < BLUR; i ++ ) c += texture2D( t, vUv - vel * ( ( float( i ) + .5 + j ) / float( BLUR ) - .5 ) ).rgb; c /= float( BLUR );
+      #elif defined( FXAA )
+        // Smooths edges in the finished picture: a fraction of the cost of drawing every edge several times
+        vec2 px = 1. / vec2( textureSize( t, 0 ) ); vec3 L = vec3( .299, .587, .114 ), m = sq( vUv );
+        float a = dot( sq( vUv + vec2( -1., -1. ) * px ), L ), b = dot( sq( vUv + vec2( 1., -1. ) * px ), L ), d = dot( sq( vUv + vec2( -1., 1. ) * px ), L ), e2 = dot( sq( vUv + px ), L ), k = dot( m, L );
+        float lo = min( k, min( min( a, b ), min( d, e2 ) ) ), hi = max( k, max( max( a, b ), max( d, e2 ) ) );
+        if ( hi - lo > max( .02, hi * .09 ) ) {
+          vec2 dir = vec2( ( d + e2 ) - ( a + b ), ( a + d ) - ( b + e2 ) ); dir = clamp( dir / ( min( abs( dir.x ), abs( dir.y ) ) + max( ( a + b + d + e2 ) * .03125, .0078 ) ), -6., 6. ) * px;
+          vec3 n1 = .5 * ( sq( vUv - dir / 6. ) + sq( vUv + dir / 6. ) ), n2 = n1 * .5 + .25 * ( sq( vUv - dir * .5 ) + sq( vUv + dir * .5 ) ); float l2 = dot( n2, L ); m = l2 < lo || l2 > hi ? n1 : n2; }
+        c = m / max( .02, 1. - max( m.r, max( m.g, m.b ) ) );
       #else
         c = texture2D( t, vUv ).rgb;
       #endif
@@ -74,7 +85,7 @@ export class Post {
         gl_FragColor = vec4( c, 1. );
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
-        gl_FragColor.rgb += ( ign( gl_FragCoord.xy ) - .5 ) / 255.; }`, { t: u(this.source.texture), tBloom: u(this.mips[0]?.texture), tDepth: u(depth), cam: this.cam, back: u(new THREE.Matrix4()), glow: u(.16), blur: u(0), keep: u(9), boost: u(0) }, q.blur ? { BLUR: q.blur } : {});
+        gl_FragColor.rgb += ( ign( gl_FragCoord.xy ) - .5 ) / 255.; }`, { t: u(this.source.texture), tBloom: u(this.mips[0]?.texture), tDepth: u(depth), cam: this.cam, back: u(new THREE.Matrix4()), glow: u(.16), blur: u(0), keep: u(9), boost: u(0) }, q.blur ? { BLUR: q.blur } : q.msaa ? {} : { FXAA: 1 });
     f.material.toneMapped = true; this.final = f;
   }
 
@@ -83,7 +94,7 @@ export class Post {
     this.w = w; this.h = h;
     const half = [Math.max(2, w >> 1), Math.max(2, h >> 1)];
     this.scene.setSize(w, h); this.mixRT?.setSize(w, h); this.ssrRT?.setSize(...half); this.aoRT?.forEach((r) => r.setSize(...half));
-    this.mips.forEach((m, i) => m.setSize(Math.max(2, w >> (i + 1)), Math.max(2, h >> (i + 1))));
+    const s = this.q.glowAt || 1; this.mips.forEach((m, i) => m.setSize(Math.max(2, w >> (i + s)), Math.max(2, h >> (i + s))));
   }
 
   draw(r, quad, target) { r.setRenderTarget(target); quad.render(r); }
@@ -111,7 +122,7 @@ export class Post {
 
   dispose() {
     for (const t of [this.scene, this.mixRT, this.ssrRT, ...(this.aoRT || []), ...this.mips]) t?.dispose();
-    this.scene.depthTexture.dispose();
+    this.scene.depthTexture?.dispose();
     for (const p of [this.ao, this.aoBlur, this.ssr, this.mix, this.down, this.up, this.final]) { p?.material.dispose(); p?.dispose(); }
   }
 }

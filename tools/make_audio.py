@@ -567,6 +567,15 @@ def scrape():
     k = modes(r, secs(0.15), 0, 12, 500, 6000, 0.01, 0.05); y += 0.5 * norm(conv(im, np.stack([k, k])))
     save('effects/scrape', master(np.tanh(y * 0.7), -18, 0.75), 112)
 
+def siren():
+    """Police siren: a two-second rise and fall, repeated seamlessly. Written as a small .wav, no ffmpeg needed."""
+    sr, dur = 22050, 2.4; t = np.arange(int(sr * dur)) / sr; f = 760 + 330 * -np.cos(TAU * t / dur)
+    ph = TAU * np.cumsum(f) / sr; ph *= round(ph[-1] / TAU) * TAU / ph[-1]                     # whole cycles, so it joins up
+    y = np.tanh(1.6 * (np.sin(ph) + 0.45 * np.sin(2 * ph) + 0.28 * np.sin(3 * ph))) * (0.82 + 0.18 * np.cos(TAU * 6 * t / dur))
+    y = np.fft.irfft(np.fft.rfft(y) * (lambda q: hp(q, 420) * lp(q, 3200))(np.maximum(np.fft.rfftfreq(len(y), 1 / sr), 1e-3)), len(y))
+    with wave.open(os.path.join(OUT, 'effects', 'siren.wav'), 'wb') as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(sr); w.writeframes((y / np.abs(y).max() * 0.7 * 32767).astype('<i2').tobytes())
+
 def wetshot(r, y, dur, amount=0.25, rt=0.9):
     n = secs(dur); x = np.zeros((2, n * 2)); y = np.atleast_2d(y); m = min(n, y.shape[-1]); x[:, :m] += y[:, :m]
     return (x + amount * HP(conv(x, room(r, rt, 0.01, 0.5)), 250))[:, :n]
@@ -619,7 +628,7 @@ def defeat():
     put(y, np.stack([kick(r, True)] * 2), secs(0.76), 0.6); shot('effects/defeat', wetshot(r, y, 2.6, 0.35, 1.8), -18, 112, b=0.7)
 
 JOBS = {f.__name__.replace('_', '-'): f for f in (race_music, menu_music, victory_music, defeat_music, engine_idle, engine_acceleration, engine_revving, engine_braking, engine_skid, engine_boost,
-        gear_shift, wind, rain, traffic, night, sea, collision, scrape, countdown, countdown_go, button_click, menu_back, menu_transition, denied, lap, drift_bonus, coin, unlock, victory, defeat)}
+        gear_shift, wind, rain, traffic, night, sea, collision, siren, scrape, countdown, countdown_go, button_click, menu_back, menu_transition, denied, lap, drift_bonus, coin, unlock, victory, defeat)}
 LOOPS = {'race-music', 'menu-music', 'engine-idle', 'engine-acceleration', 'engine-revving', 'engine-braking', 'engine-skid', 'engine-boost', 'wind', 'rain', 'traffic', 'night', 'sea', 'scrape'}
 
 def run(name): t = time.time(); JOBS[name](); return name, time.time() - t

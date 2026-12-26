@@ -3,7 +3,7 @@
 import { Track, ROAD_HALF, WALL } from '../src/game/track.js';
 import { Race, autopilot, formatTime } from '../src/game/race.js';
 import { TRACKS, trackById } from '../src/data/tracks.js';
-import { LEVELS } from '../src/data/story.js';
+import { LEVELS, NIGHTS, PEOPLE, levelSetup, describeNeed } from '../src/data/story.js';
 import { CARS } from '../src/data/cars.js';
 import { cleanSave } from '../src/core/save.js';
 
@@ -27,8 +27,7 @@ for (const def of TRACKS) {
 }
 
 function run(level, carId, skill) {
-  const L = LEVELS[level], def = trackById(L.track);
-  const race = new Race({ seed: SEED, track: def, laps: def.laps, playerCar: carId, rivals: L.rivals, need: L.need, ease: L.ease });
+  const race = new Race({ ...levelSetup(level, trackById), seed: SEED, playerCar: carId });
   let walls = 0, off = 0, steps = 0;
   while (race.state !== 'finished' && race.time < 400) {
     race.step(1 / 60, autopilot(race.player, race.track, skill));
@@ -39,17 +38,27 @@ function run(level, carId, skill) {
   }
   check(race.state === 'finished', `level ${level + 1} ${carId} did not finish`);
   const r = race.results();
-  return { place: r.place, time: r.time, first: r.rows[0].time, last: r.rows.at(-1).time, walls, off: off / steps };
+  return { busted: r.busted, place: r.place, time: r.time, first: r.rows[0].time, last: r.rows.at(-1).time, walls, off: off / steps };
 }
 
-const likely = ['pip', 'pip', 'brute', 'wren', 'yokai'];
+const likely = ['pip', 'pip', 'pip', 'brute', 'wren', 'wren', 'yokai', 'yokai', 'yokai', 'yokai', 'yokai', 'apogee'];
+check(likely.length === LEVELS.length, 'every level has a likely car');
 LEVELS.forEach((L, i) => {
   console.log(`\nLevel ${i + 1} ${L.title} need`, JSON.stringify(L.need));
-  for (const [car, skill] of [[likely[i], 0.6], [likely[i], 0.8], [likely[i], 1], ['pip', 1]]) {
+  for (const [car, skill] of [[likely[i], 0.6], [likely[i], 0.8], [likely[i], 1]]) {
     const r = run(i, car, skill);
+    if (skill === 1) check(!r.busted && (!L.need.place || r.place <= L.need.place) && (!L.need.time || r.time <= L.need.time), `level ${i + 1} cannot be won by driving well`);
     console.log(`  ${car.padEnd(6)} skill ${skill}: P${r.place} ${formatTime(r.time)} (first ${formatTime(r.first)}, last ${formatTime(r.last)}) walls ${r.walls} off ${(r.off * 100).toFixed(0)}%`);
   }
 });
+
+for (const [i, L] of LEVELS.entries()) {
+  check(NIGHTS[L.night] && L.clock && L.night >= (LEVELS[i - 1]?.night ?? 0), `level ${i + 1} night`); check(PEOPLE[L.win[0]] && L.win[1], `level ${i + 1} has an unknown speaker`);
+  check(L.need.place || L.police, `level ${i + 1} has no goal`); check(!L.need.tips || L.police?.cars > L.need.tips, `level ${i + 1} needs more police`); check(!describeNeed(L.need, L.police).includes('undefined'), `level ${i + 1} goal text`);
+}
+// A save from the five-race version carries on at race six with everything it had
+const old = cleanSave({ money: 900, cars: ['pip', 'wren'], car: 'wren', level: 5, quick: { track: 'city' } });
+check(old.level === 5 && old.car === 'wren' && old.money === 900 && old.quick.police === false, 'old save');
 
 const fresh = cleanSave(null);
 check(fresh.cars.includes('pip') && fresh.level === 0, 'fresh save');

@@ -12,6 +12,8 @@ If a file is missing or broken the game still runs: it uses a plain stand-in and
 public/assets/
   models/vehicles/       pip  brute  wren  yokai  apogee            (.glb)
   models/environment/    trees, rocks, lamps, containers, boats ... (.glb)
+  models/people/         the crowd (people.*) and the story's cast (.bin and .webp), LICENSE.txt
+  images/people/         portraits for the story                    (.webp)
   models/buildings/      warehouse  villa-a  villa-b  roadhouse     (.glb)
   textures/roads/        asphalt-color  asphalt-normal  asphalt-orm (.webp)
   textures/environment/  skies, ground surfaces, building fronts    (.webp)
@@ -22,6 +24,10 @@ public/assets/
 ```
 
 The full list, by job, is in `src/data/visualAssets.js`.
+
+## The people
+
+They come from [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox) (MIT licence: keep `LICENSE.txt` beside them). `tools/people.js` shrinks the originals, about 430 MB, to about 4 MB; how to run it is at the top of that file. A portrait can be replaced with any square picture of the same name.
 
 ## Replace a car
 

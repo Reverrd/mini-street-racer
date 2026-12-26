@@ -1,6 +1,6 @@
 // Progress lives in localStorage. If storage is blocked the game still runs for the session.
 import { CARS } from '../data/cars.js';
-import { LEVELS, DIFFICULTY } from '../data/story.js';
+import { LEVELS, DIFFICULTY, HEROES } from '../data/story.js';
 import { TRACKS } from '../data/tracks.js';
 
 const KEY = 'mini-street-racer.v1';
@@ -10,10 +10,12 @@ const DEFAULTS = {
   cars: ['pip'],
   car: 'pip',
   level: 0, // number of story levels completed; level index `level` is the next one
+  hero: null, // who the player is in the story: driverA or driverB; asked before the first race
+  learned: null, // a lower graphics level this device turned out to need, and for how many more races
   taught: false, // has done, or skipped, the driving lesson
   best: {}, // track id -> best lap in seconds
-  quick: { track: 'harbour', car: 'pip', difficulty: 'easy', laps: 2 },
-  settings: { music: 0.55, engine: 0.7, environment: 0.6, effects: 0.8, muted: false, quality: 'auto', camera: 'chase', units: 'kmh', steer: 1, mouse: false, tilt: false, autoGas: false, shake: true, slowmo: true },
+  quick: { track: 'harbour', car: 'pip', difficulty: 'easy', laps: 2, police: false },
+  settings: { music: 0.55, engine: 0.7, environment: 0.6, effects: 0.8, muted: false, quality: 'auto', camera: 'chase', units: 'kmh', steer: 1, mouse: false, tilt: false, autoGas: false, shake: true, slowmo: true, scenes: true },
 };
 
 const num = (v, lo, hi, d) => (typeof v === 'number' && isFinite(v) ? Math.max(lo, Math.min(hi, v)) : d);
@@ -32,12 +34,15 @@ export function cleanSave(raw) {
     car: pick(r.car, cars, 'pip'),
     level: Math.round(num(r.level, 0, LEVELS.length, 0)),
     best,
+    hero: pick(r.hero, HEROES, null),
+    learned: pick(r.learned?.level, ['low', 'medium', 'high'], null) && { level: r.learned.level, races: Math.round(num(r.learned.races, 0, 10, 0)) },
     taught: r.taught === true || num(r.level, 0, 99, 0) > 0 || Object.keys(best).length > 0,
     quick: {
       track: pick(q.track, TRACKS.map((t) => t.id), d.quick.track),
       car: pick(q.car, ids, d.quick.car),
       difficulty: pick(q.difficulty, Object.keys(DIFFICULTY), d.quick.difficulty),
       laps: pick(q.laps, [1, 2, 3, 5], d.quick.laps),
+      police: q.police === true,
     },
     settings: {
       music: num(s.music, 0, 1, d.settings.music),
@@ -55,6 +60,7 @@ export function cleanSave(raw) {
       autoGas: s.autoGas === true,
       shake: s.shake !== false,
       slowmo: s.slowmo !== false,
+      scenes: s.scenes !== false,
     },
   };
 }
@@ -72,6 +78,6 @@ export function persist() {
 
 export function resetProgress() {
   const settings = save.settings;
-  Object.assign(save, cleanSave(null), { settings });
+  Object.assign(save, cleanSave(null), { settings, hero: null });
   persist();
 }

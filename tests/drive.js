@@ -48,3 +48,7 @@ export function tip(sec = 0.6) {
   R.time = Math.max(R.time, 6); c.ghost = 0; c.take = [...p.take]; Object.assign(c, { side: p.side, mid: p.mid, s: p.s, progress: p.progress, lat: p.lat + d * 2.1, speed: p.speed, x: m.x - m.tz * (p.lat + d * 2.1), z: m.z + m.tx * (p.lat + d * 2.1), h: r.h });
   p.vx += -r.tz * 10 * d; p.vz += r.tx * 10 * d; return { name: c.name, ...go(sec), roll: +c.roll.toFixed(2), flip: !!c.flip };
 }
+// Put the player on the road at distance s, `lat` metres right of the middle, already moving
+export function put(s, lat = 0, v = 45) {
+  const R = M().race, p = R.player, r = R.track.at(s); Object.assign(p, { x: r.x - r.tz * lat, z: r.z + r.tx * lat, h: r.h, vx: r.tx * v, vz: r.tz * v, speed: v, idx: null, s: R.track.wrap(s), lat, hop: 0, airT: 0, tilt: 0, side: false, mid: 0 }); p.progress = s + (p.lap - 1) * R.track.length; M().view.camH = r.h; M().view.cut = true;
+}

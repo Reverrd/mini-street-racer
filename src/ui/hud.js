@@ -21,6 +21,7 @@ export class Hud {
           <circle cx="60" cy="60" r="52" class="arc" transform="rotate(150 60 60)"/>${DIAL}</svg>
         <i class="gear" data-k="gear" aria-label="Gear"></i><b data-k="speed"></b><span data-k="unit"></span></div>
       <div class="h-boost"><i></i><span>Boost</span></div>
+      <div class="h-chase" hidden><span data-k="cops"></span><i><b></b></i><em>Busted</em></div>
       <div class="h-drift" data-k="drift"></div>
       <div class="h-msg" aria-live="polite"></div>
       <div class="h-big"></div>
@@ -40,6 +41,7 @@ export class Hud {
     this.msg = root.querySelector('.h-msg'); this.big = root.querySelector('.h-big');
     this.shut = root.querySelector('.m-shut'); this.dots = root.querySelector('.m-dots'); this.path = root.querySelector('.m-road');
     this.wheel = root.querySelector('.h-wheel g');
+    this.chase = root.querySelector('.h-chase'); this.bust = this.chase.querySelector('b');
     this.panel = root.querySelector('.h-teach');
     this.boostBtn = root.querySelector('.pedal.boost');
     input.bindPad(root.querySelector('.pad'));
@@ -60,12 +62,12 @@ export class Hud {
     this.root.classList.toggle('lesson', !!race.opts.lesson); this.root.dataset.teach = '';
     this.last = {}; this.units = units; this.map = trackMap(race.track.def);
     this.path.setAttribute('d', this.map.d);
-    this.dots.innerHTML = race.cars.map((c) => `<circle r="${c.isPlayer ? 6.5 : 4.5}" fill="${c.isPlayer ? '#ffc21a' : c.paint}" stroke="#0c0e12" stroke-width="1.6"/>`).join('');
+    this.dots.innerHTML = race.cars.map((c) => `<circle r="${c.isPlayer ? 6.5 : 4.5}" ${c.cop ? 'class="m-cop"' : ''} fill="${c.isPlayer ? '#ffc21a' : c.paint}" stroke="#0c0e12" stroke-width="1.6"/>`).join('');
     this.dot = [...this.dots.children];
     this.msg.className = 'h-msg'; this.big.className = 'h-big'; this.big.textContent = '';
     this.root.classList.toggle('autogas', autoGas);
     const n = race.need;
-    this.goal = n.time ? `Limit ${formatTime(n.time, 0)}` : n.drift ? null : n.place === 1 ? 'Win' : `Top ${n.place}`;
+    this.goal = !n.place ? 'Get away' : n.time ? `Limit ${formatTime(n.time, 0)}` : n.drift ? null : n.place === 1 ? 'Win' : `Top ${n.place}`; this.chase.hidden = true;
     if (race.opts.quick) this.goal = '';
     this.root.hidden = false;
     this.update(race);
@@ -75,11 +77,13 @@ export class Hud {
 
   update(race, box) {
     const p = race.player, mph = this.units === 'mph';
-    this.set('place', ORD[p.place]); this.set('of', `of ${race.cars.length}`);
+    const n = race.order.length; this.set('place', n > 1 ? ORD[p.place] : 'Escape'); this.set('of', n > 1 ? `of ${n}` : '');
     this.set('lap', `Lap ${p.lap}/${race.laps}`);
     this.set('time', formatTime(Math.max(0, p.finish ?? race.time), 1));
     const need = race.need;
     this.set('goal', need.drift ? `Drift ${p.driftScore.toLocaleString('en')} / ${need.drift.toLocaleString('en')}` : this.goal);
+    if (need.tips) this.set('goal', `Tipped ${Math.min(need.tips, race.police.tips)} of ${need.tips}`);
+    this.police(race);
     const late = !!need.time && race.time > need.time - 10;
     if (this.last.late !== late) { this.last.late = late; this.el.time.parentNode.classList.toggle('late', late); }
     const v = Math.abs(p.speed);
@@ -95,9 +99,17 @@ export class Hud {
     this.set('drift', run >= 50 ? `Drift ${run}` : '');
     const ver = race.track.forks.map((f) => `${f.ver}${f.smashed}`).join();
     if (this.last.ver !== ver) { this.last.ver = ver; this.shut.innerHTML = race.track.forks.filter((f) => f.blocked && !f.smashed).map((f) => { const p = race.track.route(f.mid, f.blocked === 'side'), [x, y] = this.map.map(p.x, p.z); return `<path d="M${(x - 5).toFixed(1)} ${(y - 5).toFixed(1)}l10 10m0 -10l-10 10"/>`; }).join(''); }
-    race.cars.forEach((c, i) => { const [x, y] = this.map.map(c.x, c.z); this.dot[i].setAttribute('transform', `translate(${x.toFixed(1)} ${y.toFixed(1)})`); });
+    if ((this.beat = (this.beat || 0) + 1) % 4 === 0) race.cars.forEach((c, i) => { const [x, y] = c.parked ? [900, 900] : this.map.map(c.x, c.z); this.dot[i].setAttribute('transform', `translate(${x.toFixed(1)} ${y.toFixed(1)})`); });
     const wrong = p.wrongWay > 1.2;
     if (this.last.ww !== wrong) { this.last.ww = wrong; if (wrong) this.say('Wrong way', true); else this.msg.classList.remove('show'); }
+  }
+
+  // Police: how far behind they are, and how close they are to stopping you
+  police(race) {
+    const P = race.police, on = !!P?.on && race.player.finish == null; if (this.last.chase !== on) { this.last.chase = on; this.chase.hidden = !on; }
+    if (!on) return;
+    const d = Math.round(P.gap / 5) * 5, mph = this.units === 'mph', b = Math.round(P.bust * 40) / 40; this.set('cops', d > 300 ? 'Police lost you' : d < 12 ? 'Police on you' : `Police ${mph ? `${Math.round(d * 1.09)} yd` : `${d} m`}`);
+    if (this.last.bust !== b) { this.last.bust = b; this.bust.style.transform = `scaleX(${b})`; this.chase.classList.toggle('near', b > 0); }
   }
 
   // The on-screen steering wheel, for mouse and tilt

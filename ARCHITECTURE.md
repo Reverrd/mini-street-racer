@@ -29,6 +29,10 @@ tests/           checks
 | `city.js` | Streets of buildings and neon signs |
 | `crowd.js` | Draws many copies cheaply; detailed near, simple far |
 | `carModel.js` | Paint, glass, lamps, suspension and wheels for one car |
+| `people.js` | The crowd, and the few on the road who get out of the way |
+| `human.js` | One person: shape, recorded movement, face. For the crowd and for the story |
+| `cutscene.js` | Plays a story scene on the race's own road with its own cars |
+| `ramps.js` | The ramps you see (`src/game/ramps.js` is the jump itself) |
 | `forks.js` | Signs and breakable roadblocks where the road splits |
 | `effects.js` | Smoke, dust, spray, sparks, tyre marks, lamp flares |
 | `raceView.js` | Joins a race to its world, cars and the three cameras |
@@ -36,6 +40,21 @@ tests/           checks
 | `post.js` | Contact shading, wet reflections, glow, motion blur, final colour |
 
 Street lamps are not real light sources, which would be far too slow for forty lamps. Each stretch of road stores its three nearest lamps and works out only those. Reflections in the paint are captured from the finished track at up to eight places, while it loads.
+
+## Keeping it fast
+
+- **Low** graphics swaps realistic materials for simple ones (`mode.lite` in `kit.js`), skips the effects pass, and draws less, nearer.
+- Everything a race needs is sent to the graphics chip while the loading screen is up (`warm()` in `raceView.js`), so nothing stalls mid-race. Pictures and models the next place does not use are let go (`release()` in `assets.js`).
+- On Auto, `watchSpeed()` in `main.js` softens the picture, then draws less, then uses a lower level from the next race, and remembers that for ten races.
+- The crowd's movement is worked out on the graphics chip from one small picture. A story scene adds only its two to five people.
+
+## Police, ramps and tip-overs
+
+`src/game/police.js` decides when police join, where each car aims and how the Busted bar fills. Ramps are listed per track in `src/data/tracks.js`; the same tracks run mirrored for the later nights. In `race.js`, `collide()` adds up how shaken a car is: that is what tips it.
+
+## Story
+
+`src/data/story.js` holds the characters and the twelve races. `src/data/scenes.js` holds what is said and staged before and after each. Lines frame themselves: only opening shots name a camera position. `tests/scenes.js` lays a whole scene out as a contact sheet in the dev game.
 
 ## Split roads
 

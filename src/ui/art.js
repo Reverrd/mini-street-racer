@@ -10,15 +10,20 @@ export function helmet(p, size = 96) {
   </svg>`;
 }
 
+// Racers who keep their helmet on get the helmet; everyone else has a photograph
+export function portrait(p, size = 96) {
+  return p.shell ? helmet(p, size) : `<img class="face" width="${size}" height="${size}" src="./assets/images/people/${p.face}.webp" alt="${p.name}" draggable="false">`;
+}
+
 const cache = {};
 function outline(def) {
-  if (cache[def.id]) return cache[def.id];
+  const key = def.id + (def.flip ? '-m' : ''); if (cache[key]) return cache[key];
   const T = new Track(def), S = T.samples, xs = S.map((p) => -p.x), ys = S.map((p) => -p.z);
   const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), k = 100 / Math.max(x1 - x0, y1 - y0);
   const map = (x, z) => [(-x - (x0 + x1) / 2) * k, (-z - (y0 + y1) / 2) * k];
   const d = S.filter((_, i) => i % 3 === 0).map((p, i) => (i ? 'L' : 'M') + map(p.x, p.z).map((v) => v.toFixed(1)).join(' ')).join('') + 'Z';
   const line = (P) => P.filter((_, i) => i % 3 === 0 || i === P.length - 1).map((p, i) => (i ? 'L' : 'M') + map(p.x, p.z).map((v) => v.toFixed(1)).join(' ')).join('');
-  return (cache[def.id] = { d: d + T.forks.map((f) => line(f.pts)).join(''), map, start: map(S[0].x, S[0].z) });
+  return (cache[key] = { d: d + T.forks.map((f) => line(f.pts)).join(''), map, start: map(S[0].x, S[0].z) });
 }
 export const trackMap = outline;
 

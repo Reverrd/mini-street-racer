@@ -14,17 +14,17 @@ function solid(r, g, b, srgb) {
 }
 const PLAIN = { color: [128, 124, 120, true], normal: [128, 128, 255], orm: [255, 200, 0], light: [0, 0, 0, true] };
 
-export function texture(path, { srgb = false, repeat = true, aniso = 4, kind = 'color' } = {}) {
+export function texture(path, { srgb = false, repeat = true, aniso = 4, kind = 'color', flip = true } = {}) {
   if (!texs.has(path)) texs.set(path, new Promise((done) => texLoader.load(base + path, (t) => {
     if (srgb) t.colorSpace = THREE.SRGBColorSpace;
     if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
-    t.userData.shared = true; done(t);
+    t.flipY = flip; t.userData.shared = true; done(t);
   }, undefined, () => { warn(path); done(solid(...PLAIN[kind])); })));
   return texs.get(path).then((t) => { if (t.anisotropy !== aniso) { t.anisotropy = aniso; t.needsUpdate = !!t.image; } return t; });
 }
 
-async function set(path, aniso, extra = []) {
-  const kinds = ['color', 'normal', 'orm', ...extra];
+async function set(path, aniso, extra = [], lite = false) {
+  const kinds = lite ? ['color', ...extra] : ['color', 'normal', 'orm', ...extra]; // Low graphics never uses the other two
   return Object.fromEntries(await Promise.all(kinds.map(async (k) => [k, await texture(`${path}-${k}.webp`, { srgb: k === 'color' || k === 'light', aniso, kind: k })])));
 }
 
@@ -46,13 +46,26 @@ export function model(path) {
   return models.get(path);
 }
 
+// A plain data file, or null if it cannot be read
+const files = new Map();
+export const binary = (path) => { if (!files.has(path)) files.set(path, fetch(base + path).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject())).catch(() => { warn(path); files.delete(path); return null; })); return files.get(path); };
+
+// Forget pictures and models the next place does not use, so a long session does not fill the device's memory
+export function release(kind) {
+  const need = NEEDS[kind], keep = new Set([SKY[kind], `${SURFACE.concrete}-color.webp`, `${SURFACE.concrete}-normal.webp`, `${SURFACE.concrete}-orm.webp`]);
+  for (const [list, from] of [[need.surface, SURFACE], [need.facade, FACADE]]) for (const n of list) for (const k of ['color', 'normal', 'orm', 'light']) keep.add(`${from[n]}-${k}.webp`);
+  for (const [path, p] of texs) if (path.startsWith('textures/') && !keep.has(path)) { texs.delete(path); p.then((t) => t.dispose()); }
+  const props = new Set(need.prop.map((n) => PROP[n]));
+  for (const [path, p] of models) if (!path.startsWith('models/vehicles/') && !props.has(path)) { models.delete(path); p.then((g) => g?.traverse((o) => { o.geometry?.dispose(); for (const m of [].concat(o.material || [])) { for (const v of Object.values(m)) if (v?.isTexture) v.dispose(); m.dispose(); } })); }
+}
+
 export const vehicle = async (id) => (await model(VEHICLE(id))) || (id === 'pip' ? null : model(VEHICLE('pip')));
 
 export async function trackAssets(kind, q, onStep = () => {}) {
   const need = NEEDS[kind], out = { surface: {}, facade: {}, prop: {} }, jobs = [];
   jobs.push(texture(SKY[kind], { srgb: true, aniso: 1 }).then((t) => { t.wrapT = THREE.ClampToEdgeWrapping; t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; out.sky = t; }));
-  for (const n of need.surface) jobs.push(set(SURFACE[n], q.aniso).then((s) => { out.surface[n] = s; }));
-  for (const n of need.facade) jobs.push(set(FACADE[n], q.aniso, ['light']).then((s) => { out.facade[n] = s; }));
+  for (const n of need.surface) jobs.push(set(SURFACE[n], q.aniso, [], q.lite).then((s) => { out.surface[n] = s; }));
+  for (const n of need.facade) jobs.push(set(FACADE[n], q.aniso, ['light'], q.lite).then((s) => { out.facade[n] = s; }));
   for (const n of need.prop) jobs.push(model(PROP[n]).then((m) => { out.prop[n] = m; }));
   let n = 0; for (const j of jobs) j.then(() => onStep(++n / jobs.length));
   await Promise.all(jobs);

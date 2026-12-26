@@ -79,16 +79,18 @@ export class CarModel {
     this.lampMat = light(new THREE.MeshStandardMaterial({ color: '#222', roughness: 0.3 }), { ...kit, lamps: 0, head: false, uniforms: { uLevel: this.level }, vert: 'attribute float lamp; varying float vLamp;', vertMain: 'vLamp = lamp;', frag: 'varying float vLamp; uniform vec3 uLevel;',
       glow: 'totalEmissiveRadiance += vLamp < .5 ? vec3( 5.5, 5.7, 6. ) * uLevel.x : vLamp < 1.5 ? vec3( 5., .10, .06 ) * uLevel.y : vec3( 5., 1.7, .1 ) * uLevel.z;' });
     this.mats = [this.paintMat, this.glassMat, this.detailMat, this.lampMat];
+    // The shadow is cast by the light version of the car: same outline, a sixth of the work
+    const proxy = shadow && q.shadow > 0 && !studio && p.far && p.wheelFar; this.castMat = proxy ? new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }) : null; if (proxy) this.mats.push(this.castMat);
 
-    this.near = this.build(p.body, true); this.body.add(this.near);
+    this.near = this.build(p.body, !proxy); this.body.add(this.near); if (proxy) this.body.add(this.caster(p.far));
     this.far = p.far ? this.build(p.far, false) : null;
     if (this.far) { this.far.visible = false; this.body.add(this.far); }
     this.wheels = [];
     S.wheelZ.forEach((wz, i) => { for (const sx of [-1, 1]) {
       const hub = new THREE.Group(), w = new THREE.Group(), side = new THREE.Group();
       hub.position.set(sx * S.hubX[i], S.wheelR, wz); if (sx < 0) side.rotation.y = Math.PI; // the model is a right-hand wheel facing +x
-      const near = this.build(p.wheel, true), far = p.wheelFar ? this.build(p.wheelFar, false) : null;
-      w.add(near); if (far) { far.visible = false; w.add(far); }
+      const near = this.build(p.wheel, !proxy), far = p.wheelFar ? this.build(p.wheelFar, false) : null;
+      w.add(near); if (proxy) w.add(this.caster(p.wheelFar)); if (far) { far.visible = false; w.add(far); }
       side.add(w); if (p.brake) side.add(this.build(p.brake, false)); hub.add(side); this.root.add(hub);
       this.wheels.push({ hub, w, near, far, sx, front: i === 0, y: 0 });
     } });
@@ -108,11 +110,13 @@ export class CarModel {
     return g;
   }
 
+  caster(p) { const g = new THREE.Group(); for (const geo of [p.paint, p.detail]) if (geo) { const m = new THREE.Mesh(geo, this.castMat); m.castShadow = true; g.add(m); } return g; }
+
   setEnv(env, k = 1) { for (const m of [this.paintMat, this.glassMat, this.detailMat]) { m.envMap = env; m.envMapIntensity = k * (m === this.glassMat ? 1.2 : 1); } }
 
   // Swap to the light version when the car is small on screen
   detail(dist) {
-    const far = dist > (this.q.near > 100 ? 60 : 30) && !!this.far;
+    const far = dist > this.q.carNear && !!this.far;
     if (far === this.isFar) return; this.isFar = far;
     this.near.visible = !far; this.far && (this.far.visible = far);
     for (const w of this.wheels) if (w.far) { w.near.visible = !far; w.far.visible = far; }

@@ -41,12 +41,16 @@ for (const def of TRACKS) for (const f0 of new Track(def).forks) for (const side
   check(p.s >= f.s1, `${def.id} fork ${f.k} stuck at the roadblock`); check(smash === (thread ? 0 : 1), `${def.id} fork ${f.k} ${side ? 'side' : 'main'} ${thread ? 'gap was not open' : 'barrier was not hit'}`); if (smash) check(after < before * 0.4, 'barriers cost speed');
 }
 
-// Tip a rival over by hand
-for (const how of ['swipe', 'ram', 'nudge']) {
-  const r = new Race({ seed: 5, track: TRACKS[3], laps: 2, playerCar: 'yokai', rivals: [rivals[0]], need: { place: 1 } }), p = r.player, c = r.cars[0]; r.time = 6; r.state = 'racing';
-  const a = r.track.at(60), put = (x, s, lat, v, side) => Object.assign(x, { s, idx: null, progress: s, lat, x: a.x - a.tz * lat + a.tx * (s - 60), z: a.z + a.tx * lat + a.tz * (s - 60), h: a.h, speed: v, vx: a.tx * v - a.tz * side, vz: a.tz * v + a.tx * side });
-  put(c, 60, 2, 30, 0); how === 'ram' ? put(p, 55, 2, 48, 0) : put(p, 60, -0.4, 34, how === 'swipe' ? 11 : 2);
-  let tips = 0, back = 0, top = 0; for (let i = 0; i < (how === 'nudge' ? 75 : 720); i++) { r.step(1 / 60, { steer: 0, throttle: 0.5, brake: 0, boost: false }); for (const e of r.events) { if (e.type === 'flip') tips++; if (e.type === 'righted') back++; } r.events.length = 0; top = Math.max(top, Math.abs(c.roll)); }
-  check(how === 'nudge' ? tips === 0 : tips === 1 && back === 1 && top > 3, `${how}: tips ${tips}, back ${back}, roll ${top.toFixed(1)}`); check(c.speed > 5 && !c.flip && c.roll === 0, `${how}: rival carries on`);
+// Tipping takes work: no single hit does it, a few in a row do, and hits far apart never add up
+const HITS = { 'one swipe': [[0], 11, 0], 'one huge ram': [[0], 0, 0, 62], 'four swipes': [[0, 1, 2, 3], 13, 1], 'swipes 9 s apart': [[0, 9, 18], 9, 0], nudges: [[0, 1, 2, 3, 4], 3, 0] };
+for (const [how, [at, side, want, ram]] of Object.entries(HITS)) {
+  const r = new Race({ seed: 5, track: { ...TRACKS[3], ramps: [] }, laps: 2, playerCar: 'yokai', rivals: [rivals[0]], need: { place: 1 } }), p = r.player, c = r.cars[0]; r.time = 6; r.state = 'racing';
+  const put = (x, s, lat, v, sd) => { const a = r.track.at(s); Object.assign(x, { s, idx: null, progress: s, lat, x: a.x - a.tz * lat, z: a.z + a.tx * lat, h: a.h, speed: v, vx: a.tx * v - a.tz * sd, vz: a.tz * v + a.tx * sd, latV: 0, side: false, mid: 0 }); };
+  let tips = 0, back = 0, top = 0; const len = (at.at(-1) + 6) * 60;
+  for (let i = 0; i < len; i++) {
+    if (at.includes(i / 60) && !c.flip) { put(c, 60, 2, 30, 0); ram ? put(p, 55, 2, ram, 0) : put(p, 60, -0.4, 34, side); }
+    r.step(1 / 60, { steer: 0, throttle: 0.5, brake: 0, boost: false }); for (const e of r.events) { if (e.type === 'flip') tips++; if (e.type === 'righted') back++; } r.events.length = 0; top = Math.max(top, Math.abs(c.roll));
+  }
+  check(tips === want && back === want && (!want || top > 3), `${how}: tips ${tips}, back ${back}, roll ${top.toFixed(1)}, shaken ${c.shaken.toFixed(2)}`); check(c.speed > 5 && !c.flip && c.roll === 0, `${how}: rival carries on`);
 }
 console.log(failed ? `${failed} fork checks failed` : 'Split roads and tip-overs work'); process.exit(failed ? 1 : 0);

@@ -1,6 +1,6 @@
 # Mini Street Racer
 
-A small arcade street-racing game for desktop and mobile browsers. Five races, one night, from dusk at the harbour to sunrise on the coast.
+A small arcade street-racing game for desktop and mobile browsers. Twelve story races over three nights, with police chases, jumps and scenes acted by real-looking people.
 
 ## Run it
 
@@ -34,6 +34,16 @@ Brake while turning to start a drift, then hold the turn on the gas. Boost refil
 Every track splits in two places. Roadblocks are placed at random, so usually one way is closed; the sign, a message and red crosses on the map say which, and it can change each lap. A roadblock can be smashed, at the cost of most of your speed.
 
 Swerve hard into a rival at speed, or ram one from behind much faster than it is going, to roll it over. You get 25% boost and a short slow-motion shot; the rival lands, recovers and races on. Turn the shot off under Settings, **Slow-motion crashes**.
+
+One hit only rocks a car. It takes a few in quick succession, and a car that has just rolled cannot be rolled again for a while.
+
+## Ramps, police and people
+
+Hit a ramp fast and straight for a long jump, which fills your boost. In some story races, and in quick play if you switch **Police** on, police cars join and try to box you in: if they hold you nearly still, the Busted bar fills. People line the road and jump clear of it in time; nobody can be hit.
+
+## Story scenes
+
+You choose who you are before the first story race. Each race opens with a scene and a win closes with one. Tap, or press Space, for the next line; **Skip**, or Esc, ends the scene. Both choices are in Settings.
 
 ## How it fits together
 

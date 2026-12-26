@@ -8,7 +8,7 @@ export function pieces(model, name) {
   if (!node) return null;
   const inv = new THREE.Matrix4().copy(node.matrixWorld).invert().premultiply(new THREE.Matrix4().makeScale(...new THREE.Vector3().setFromMatrixScale(node.matrixWorld).toArray()));
   node.traverse((o) => { if (o.isMesh) out.push({ geo: o.geometry, mat: o.material, m: new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld) }); });
-  for (const p of out) { p.geo = p.geo.clone(); p.geo.applyMatrix4(p.m); }
+  for (const p of out) { p.geo = p.geo.clone(); p.geo.userData = {}; p.geo.applyMatrix4(p.m); }
   return out;
 }
 
@@ -24,6 +24,9 @@ export function dress(mat, { sway = 0, glow = 0, wet = 0, tint } = {}) {
   if (leaf) { const before = out.onBeforeCompile; out.onBeforeCompile = (q) => { before(q); q.fragmentShader = q.fragmentShader.replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1.0 : - 1.0', '1.0')); }; }
   return out;
 }
+
+// Send only the part of the list that is in use to the graphics chip
+export function fresh(a, n) { a.clearUpdateRanges(); a.addUpdateRange(0, n * a.itemSize); a.needsUpdate = true; }
 
 export class Crowd {
   constructor(scene, model, list, q, opts = {}) {
@@ -53,6 +56,6 @@ export class Crowd {
       for (const im of this.sets[k]) { im.setMatrixAt(n[k], this.m[i]); if (im.instanceColor && this.c[i]) im.setColorAt(n[k], this.c[i]); }
       n[k]++;
     });
-    this.sets.forEach((s, k) => { for (const im of s) { im.count = n[k]; im.visible = n[k] > 0; im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true; } });
+    this.sets.forEach((s, k) => { if (n[k] || s[0].count) for (const im of s) { im.count = n[k]; im.visible = n[k] > 0; fresh(im.instanceMatrix, n[k]); if (im.instanceColor) fresh(im.instanceColor, n[k]); } });
   }
 }

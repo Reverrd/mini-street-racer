@@ -50,8 +50,17 @@ export function keepMask(m) {
 /* opts.lamps: 0 none, 'road' three lamps stored on the mesh, 'car' two lamps given as uniforms (uCarLamp)
    opts.ao: vertex attribute `ao` darkens reflected and bounced light. opts.head: lit by the player's headlights.
    opts.uniforms, opts.vert, opts.vertMain, opts.frag, opts.color, opts.surface, opts.normal, opts.glow, opts.end: extra GLSL */
+// While `mode.lite` is on, light() swaps realistic materials for simple ones that cost a fraction as much.
+// Cars keep theirs (they are small on screen), and so does anything passing `full`.
+export const mode = { lite: false };
+function simple(m) {
+  const keep = {}; for (const k of ['color', 'map', 'transparent', 'opacity', 'alphaTest', 'side', 'vertexColors', 'depthWrite', 'emissive', 'emissiveMap', 'emissiveIntensity', 'polygonOffset', 'polygonOffsetFactor']) if (m[k] != null) keep[k] = m[k];
+  const out = new THREE.MeshLambertMaterial(keep); out.name = m.name; return out;
+}
+
 export function light(mat, opts = {}) {
   const o = { head: true, ...opts };
+  if (mode.lite && !o.ao && !o.full && mat.isMeshStandardMaterial) mat = simple(mat);
   mat.defines = { ...mat.defines, KIT: '' };
   mat.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, shared, o.uniforms);

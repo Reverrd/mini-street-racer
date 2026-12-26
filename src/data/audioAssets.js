@@ -41,6 +41,7 @@ export const AUDIO_ASSETS = {
 
     // ---- effects ----
     collision:  { file: 'effects/collision.mp3',       bus: 'effects', volume: 0.9,  loop: false, max: 3, gap: 0.06 },
+    siren:      { file: 'effects/siren.wav',           bus: 'effects', volume: 0.3,  loop: true },
     scrape:     { file: 'effects/scrape.mp3',          bus: 'effects', volume: 0.5,  loop: true },
     countdown:  { file: 'effects/countdown.mp3',       bus: 'effects', volume: 0.8,  loop: false },   // 3, 2, 1
     go:         { file: 'effects/countdown-go.mp3',    bus: 'effects', volume: 0.8,  loop: false },
