@@ -25,7 +25,7 @@ export class Input {
     this.tilt = { on: false, live: false, deg: 0 };
     this.wheel = 0; // what the on-screen wheel shows
     this.enabled = false;
-    this.onAction = () => {};
+    this.onAction = () => {}; this.onResume = () => {};
     this.isTouch = matchMedia('(pointer: coarse)').matches;
     document.documentElement.classList.toggle('touch', this.isTouch);
 

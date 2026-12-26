@@ -20,6 +20,8 @@ const steering = (note) => { const s = save.settings, t = isTouch();
   return `<div class="row steering"><label>Steer with</label>${t ? seg('tilt', [[false, 'Thumb pad'], [true, 'Tilting']], s.tilt) : seg('mouse', [[false, 'Keyboard'], [true, 'Mouse']], s.mouse)}</div>
     ${note ? `<p class="hint" role="status">${note}</p>` : t && s.tilt ? '<p class="hint">Hold the phone sideways and turn it like a steering wheel.</p>' : !t && s.mouse ? '<p class="hint">Move the mouse left or right of the middle to steer. Left button for gas, right button to brake, wheel button or Space to boost.</p>' : ''}`; };
 
+const fullRow = () => (document.fullscreenEnabled ? `<div class="row steering"><label>Fill the screen in races</label>${seg('full', [[false, 'Off'], [true, 'On']], save.settings.full)}</div>` : '');
+
 export const menu = () => {
   const done = save.level >= LEVELS.length, next = LEVELS[save.level];
   return `<section class="menu">
@@ -123,8 +125,8 @@ export const taught = () => `<section class="over"><div class="sheet"><h1>You’
 
 export const pause = (lesson, note) => `<section class="over"><div class="sheet"><h1>Paused</h1>
   <button class="btn main wide" data-act="resume">Resume</button><button class="btn wide" data-act="restart">Restart ${lesson ? 'lesson' : 'race'}</button><button class="btn wide" data-act="quit">${lesson ? 'Leave lesson' : 'Quit to menu'}</button>
-  ${steering(note)}
-  <p class="keys">Arrows or WASD to drive, Down or S to brake, Space to boost, C to change camera, R to get back on track</p></div></section>`;
+  ${steering(note)}${isTouch() ? '' : fullRow()}
+  <p class="keys">Arrows or WASD to drive, Down or S to brake, Space to boost, C to change camera, Esc or P to pause, R to get back on track</p></div></section>`;
 
 export const rotate = () => `<section class="over rotate"><div>${ICON.phone}<h1>Turn your phone sideways</h1><p>Racing needs the wide view.</p><button class="btn quiet" data-act="upright">Play upright anyway</button></div></section>`;
 
@@ -162,7 +164,7 @@ export const settings = ({ confirm, note }) => {
   return `<section class="page settings">${head('Settings')}<div class="rows">
     ${slide('music', 'Music', 0, 1)}${slide('engine', 'Engine and tyres', 0, 1)}${slide('environment', 'Surroundings', 0, 1)}${slide('effects', 'Effects and buttons', 0, 1)}${slide('voices', 'Voices', 0, 1)}
     <div class="row"><label>All sound</label>${seg('muted', [[false, 'On'], [true, 'Muted']], s.muted)}</div>
-    ${steering(note)}
+    ${steering(note)}${fullRow()}
     ${slide('steer', 'Steering strength', 0.6, 1.4)}
     <div class="row"><label>Graphics</label>${seg('quality', [['auto', 'Auto'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['ultra', 'Ultra']], s.quality)}</div>
     <p class="hint level">${GRAPHICS[s.quality]}</p>

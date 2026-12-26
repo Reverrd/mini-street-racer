@@ -13,8 +13,8 @@ export class Hud {
     root.innerHTML = `
       <div class="h-pos"><b data-k="place"></b><span data-k="of"></span><span class="h-lap" data-k="lap"></span></div>
       <div class="h-time"><b data-k="time"></b><span data-k="goal"></span></div>
-      <div class="h-side"><button class="h-pause" data-act="pause" aria-label="Pause">${ICON.pause}</button>
-        <button class="h-pause" data-act="camera" aria-label="Change camera">${ICON.camera}</button><svg class="h-map" viewBox="-60 -60 120 120" aria-hidden="true"><path class="m-road"/><g class="m-shut"></g><g class="m-dots"></g></svg></div>
+      <div class="h-side"><button class="h-pause" data-key="Esc" data-act="pause" aria-label="Pause">${ICON.pause}</button>
+        <button class="h-pause" data-key="C" data-act="camera" aria-label="Change camera">${ICON.camera}</button><svg class="h-map" viewBox="-60 -60 120 120" aria-hidden="true"><path class="m-road"/><g class="m-shut"></g><g class="m-dots"></g></svg></div>
       <div class="h-speed"><svg viewBox="0 0 120 120" aria-hidden="true">
           <circle cx="60" cy="60" r="52" class="arc-bg" stroke-dasharray="${ARC} 999" transform="rotate(150 60 60)"/>
           <circle cx="60" cy="60" r="52" class="arc-red" stroke-dasharray="${ARC / 8} 999" transform="rotate(${150 + 210} 60 60)"/>

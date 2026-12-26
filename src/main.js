@@ -184,7 +184,7 @@ function setPaused(on) {
   if (!race || screen !== 'race' || race.state === 'finished') return;
   paused = on;
   input.enabled = !on; input.clear();
-  if (on) { overlay(screens.pause(!!lesson)); audio.mute(true); } else { closeOverlay(); audio.mute(false); last = performance.now(); }
+  if (on) { overlay(screens.pause(!!lesson)); audio.mute(true); } else { closeOverlay(); audio.mute(false); last = performance.now(); input.onResume(); }
 }
 
 // Starts the phone's motion sensor. If it can't be used, says why and goes back to the thumb pad
@@ -197,9 +197,17 @@ async function useTilt() {
 }
 
 function goFullscreen() {
-  if (!input.isTouch || document.fullscreenElement) return;
+  if (!save.settings.full || document.fullscreenElement) return;
   const p = document.documentElement.requestFullscreen?.({ navigationUI: 'hide' });
-  p?.then(() => window.screen.orientation?.lock?.('landscape')).catch(() => {}); // unsupported on iPhone: the rotate prompt covers it
+  p?.then(() => input.isTouch && window.screen.orientation?.lock?.('landscape')).catch(() => {}); // unsupported on iPhone: the rotate prompt covers it
+}
+
+// The mouse pointer is out of the way unless there is something to click: gone the whole time you drive, and in story
+// scenes once it has been still for a moment. While it is out of sight its clicks do nothing (see bindUI).
+let mouseGone = false, mouseMoved = 0;
+function hidePointer(now) {
+  const gone = !input.isTouch && !$('#overlay') && (screen === 'race' ? !paused : ['scene', 'loading'].includes(screen) && now - mouseMoved > 1500);
+  if (gone !== mouseGone) { mouseGone = gone; document.documentElement.classList.toggle('nomouse', gone); }
 }
 
 function checkOrientation() {
@@ -321,6 +329,7 @@ const ACTS = {
     target[d.k] = d.k === 'laps' ? +d.v : d.v === 'true' ? true : d.v === 'false' ? false : d.v;
     persist();
     if (d.k === 'tilt') useTilt();
+    if (d.k === 'full') { if (d.v === 'true') goFullscreen(); else if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); }
     if ($('#overlay .sheet')) { overlay(screens.pause(!!lesson)); return $(`#overlay [data-k=${d.k}][data-v="${d.v}"]`)?.focus({ preventScroll: true }); }
     if (d.k === 'quality') { if (d.v === 'auto') { save.learned = null; persist(); autoLevel = guessed; } setLevel(); }
     if (d.k === 'muted') audio.setVolumes(save.settings);
@@ -334,7 +343,7 @@ const ACTS = {
   'reset-no': () => refresh({}),
   'reset-yes': () => { resetProgress(); refresh({}); },
   pause: () => setPaused(true),
-  resume: () => { setPaused(false); checkOrientation(); },
+  resume: () => { goFullscreen(); setPaused(false); checkOrientation(); },
   restart: () => { closeOverlay(); audio.mute(false); startRace(setup.quick || setup.lesson ? setup : storySetup(setup.level)); },
   quit: () => { if (lesson) learned(); audio.mute(false); go('menu'); },
   upright: () => { upright = true; checkOrientation(); },
@@ -344,6 +353,15 @@ const ACTS = {
 };
 
 function bindUI() {
+  addEventListener('mousemove', (e) => { if (e.movementX || e.movementY) mouseMoved = performance.now(); }, { passive: true });
+  // A real click with the pointer out of sight is an accident, such as a palm on the trackpad (keyboard "clicks" have detail 0)
+  addEventListener('click', (e) => { if (mouseGone && e.detail) { e.preventDefault(); e.stopPropagation(); mouseMoved = performance.now(); } }, true);
+  addEventListener('wheel', (e) => { if (mouseGone) e.preventDefault(); }, { passive: false }); // no zooming or swiping back a page mid-race
+  // Boost still held down at the finish must not press the button that has just appeared
+  addEventListener('keydown', (e) => { if (e.repeat && !input.enabled && ['Space', 'Enter'].includes(e.code)) e.preventDefault(); }, true);
+  // Browsers leave full screen on Esc without telling the game which key it was: pause, as Esc does
+  let resumed = 0; input.onResume = () => { resumed = performance.now(); };
+  document.addEventListener('fullscreenchange', () => { resized = true; if (!document.fullscreenElement && !input.isTouch && screen === 'race' && !paused && performance.now() - resumed > 600) setPaused(true); });
   document.addEventListener('click', (e) => {
     const n = e.target.closest('[data-act]');
     if (!n || n.disabled || busy) return;
@@ -433,7 +451,7 @@ function watchSpeed(ms) {
 
 let last = performance.now();
 function frame(now) {
-  requestAnimationFrame(frame);
+  requestAnimationFrame(frame); hidePointer(now);
   if (!race && built === 'low' && now - last < 30) return; // menus need no more than 30 pictures a second
   if (resized) resize();
   const ms = now - last; last = now;

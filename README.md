@@ -25,6 +25,8 @@ npm test         # whole races without a screen, plus sound, offline and split-r
 
 Brake while turning to start a drift, then hold the turn on the gas. Boost refills slowly as you drive, and much faster while drifting.
 
+**Full screen and the mouse:** races fill the screen, and the pointer disappears while you drive, so a stray click or a palm on the trackpad does nothing. It comes back when you pause (Esc or P). Esc also leaves full screen; Resume fills it again. Turn this off under Settings, **Fill the screen in races**. iPhone browsers do not allow it: add the game to the Home Screen instead.
+
 **Mouse steering:** choose Mouse under Settings or on the pause screen. Move the pointer left or right of the middle to steer. Left button is gas, right button is brake, wheel button is boost. The keys still work.
 
 **Tilt steering:** on a phone, choose Tilting in the same places, and allow motion access if asked. Turn the phone like a steering wheel. It needs the published (https) game: phones do not share the sensor with `npm run phone`.

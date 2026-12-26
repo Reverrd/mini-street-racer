@@ -244,3 +244,5 @@ kbd { font: inherit; font-weight: 800; display: inline-block; padding: 0 .5em; b
 @media (prefers-reduced-motion: reduce) { .film::before, .film::after { animation: none; } }
 @media (max-height: 270px) { .faces { display: none; } .ahead .plan { gap: 8px; } }
 .over-again { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; } .over-again p { margin: 0; flex: 1 1 260px; font-size: calc(var(--u) * 1.05); line-height: 1.35; }
+.nomouse, .nomouse * { cursor: none !important; } .nomouse .h-pause { pointer-events: none; }
+html:not(.touch) .h-pause { align-content: center; gap: 1px; } html:not(.touch) .h-pause svg { width: 17px; height: 17px; } html:not(.touch) .h-pause::after { content: attr(data-key); font-size: 12px; line-height: 1; }
