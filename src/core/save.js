@@ -1,0 +1,67 @@
+// Progress lives in localStorage. If storage is blocked the game still runs for the session.
+import { CARS } from '../data/cars.js';
+import { LEVELS, DIFFICULTY } from '../data/story.js';
+import { TRACKS } from '../data/tracks.js';
+
+const KEY = 'mini-street-racer.v1';
+
+const DEFAULTS = {
+  money: 0,
+  cars: ['pip'],
+  car: 'pip',
+  level: 0, // number of story levels completed; level index `level` is the next one
+  best: {}, // track id -> best lap in seconds
+  quick: { track: 'harbour', car: 'pip', difficulty: 'medium', laps: 2 },
+  settings: { music: 0.6, sfx: 0.8, quality: 'auto', units: 'kmh', steer: 1, autoGas: false, shake: true },
+};
+
+const num = (v, lo, hi, d) => (typeof v === 'number' && isFinite(v) ? Math.max(lo, Math.min(hi, v)) : d);
+const pick = (v, list, d) => (list.includes(v) ? v : d);
+
+// Accepts anything and returns a valid save.
+export function cleanSave(raw) {
+  const r = raw && typeof raw === 'object' ? raw : {}, d = DEFAULTS;
+  const ids = CARS.map((c) => c.id), q = r.quick || {}, s = r.settings || {};
+  const cars = ids.filter((id) => id === 'pip' || (Array.isArray(r.cars) && r.cars.includes(id)));
+  const best = {};
+  for (const t of TRACKS) if (num(r.best?.[t.id], 1, 9999, null)) best[t.id] = r.best[t.id];
+  return {
+    money: Math.round(num(r.money, 0, 1e9, 0)),
+    cars,
+    car: pick(r.car, cars, 'pip'),
+    level: Math.round(num(r.level, 0, LEVELS.length, 0)),
+    best,
+    quick: {
+      track: pick(q.track, TRACKS.map((t) => t.id), d.quick.track),
+      car: pick(q.car, ids, d.quick.car),
+      difficulty: pick(q.difficulty, Object.keys(DIFFICULTY), d.quick.difficulty),
+      laps: pick(q.laps, [1, 2, 3, 5], d.quick.laps),
+    },
+    settings: {
+      music: num(s.music, 0, 1, d.settings.music),
+      sfx: num(s.sfx, 0, 1, d.settings.sfx),
+      quality: pick(s.quality, ['auto', 'low', 'high'], 'auto'),
+      units: pick(s.units, ['kmh', 'mph'], 'kmh'),
+      steer: num(s.steer, 0.6, 1.4, 1),
+      autoGas: s.autoGas === true,
+      shake: s.shake !== false,
+    },
+  };
+}
+
+function load() {
+  try { return cleanSave(JSON.parse(localStorage.getItem(KEY))); } catch { return cleanSave(null); }
+}
+
+export const save = load();
+export let storageOk = true;
+
+export function persist() {
+  try { localStorage.setItem(KEY, JSON.stringify(save)); storageOk = true; } catch { storageOk = false; }
+}
+
+export function resetProgress() {
+  const settings = save.settings;
+  Object.assign(save, cleanSave(null), { settings });
+  persist();
+}
