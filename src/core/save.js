@@ -15,7 +15,7 @@ const DEFAULTS = {
   taught: false, // has done, or skipped, the driving lesson
   best: {}, // track id -> best lap in seconds
   quick: { track: 'harbour', car: 'pip', difficulty: 'easy', laps: 2, police: false },
-  settings: { music: 0.55, engine: 0.7, environment: 0.6, effects: 0.8, muted: false, quality: 'auto', camera: 'chase', units: 'kmh', steer: 1, mouse: false, tilt: false, autoGas: false, shake: true, slowmo: true, scenes: true },
+  settings: { music: 0.55, engine: 0.7, environment: 0.6, effects: 0.8, voices: 1, muted: false, quality: 'auto', camera: 'chase', units: 'kmh', steer: 1, mouse: false, tilt: false, autoGas: false, shake: true, slowmo: true, scenes: true },
 };
 
 const num = (v, lo, hi, d) => (typeof v === 'number' && isFinite(v) ? Math.max(lo, Math.min(hi, v)) : d);
@@ -49,7 +49,7 @@ export function cleanSave(raw) {
       // Older saves had one level for every sound except music
       engine: num(s.engine ?? s.sfx, 0, 1, d.settings.engine),
       environment: num(s.environment ?? s.sfx, 0, 1, d.settings.environment),
-      effects: num(s.effects ?? s.sfx, 0, 1, d.settings.effects),
+      effects: num(s.effects ?? s.sfx, 0, 1, d.settings.effects), voices: num(s.voices, 0, 1, d.settings.voices),
       muted: s.muted === true,
       quality: pick(s.quality, ['auto', 'low', 'medium', 'high', 'ultra'], 'auto'),
       camera: pick(s.camera, ['chase', 'close', 'bonnet'], 'chase'),

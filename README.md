@@ -43,7 +43,7 @@ Hit a ramp fast and straight for a long jump, which fills your boost. In some st
 
 ## Story scenes
 
-You choose who you are before the first story race. Each race opens with a scene and a win closes with one. Tap, or press Space, for the next line; **Skip**, or Esc, ends the scene. Both choices are in Settings.
+You choose who you are before the first story race. Each race opens with a scene and a win closes with one. Every line is spoken, with subtitles. Tap, or press Space, for the next line; **Skip**, or Esc, ends the scene. Both choices are in Settings.
 
 ## How it fits together
 

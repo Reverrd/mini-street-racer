@@ -122,3 +122,14 @@ python3 tools/make_audio.py --only collision
 ```
 
 Several names can be joined with commas. Without `--only` it remakes **all** of them, including any you replaced, and takes a few minutes. `--check` measures the files and changes nothing.
+
+## Story voices
+
+Every spoken line in the story scenes is a small file in `public/assets/audio/voices/`, named after the character and the words, for example `marlo-38292735.mp3`. If you change a line in `src/data/scenes.js`, it shows as subtitles only until you record it again. `npm test` lists any line without a recording.
+
+`tools/make_voices.py` records what is missing; how to run it is at the top of that file. It can use:
+
+- **Kokoro** (now in use): free, runs on this computer, Apache 2.0 licence, fine for any use.
+- **ElevenLabs**: needs your own account and key, kept in `.env.voices`, which is never published. Their free plan does not allow commercial use and asks for credit in the title; check their current terms before publishing.
+
+Players can set the loudness, or switch voices off, under Settings, **Voices**.

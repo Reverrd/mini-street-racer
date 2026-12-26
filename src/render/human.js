@@ -89,7 +89,7 @@ export class Actor {
 
   update(dt) {
     this.t += dt; this.oldT += dt; this.fade = Math.min(1, this.fade + dt / 0.35); this.nextBlink -= dt; if (this.nextBlink < -0.16) this.nextBlink = 1.4 + Math.random() * 3.2; this.blink = this.nextBlink < 0 ? Math.sin((-this.nextBlink / 0.16) * Math.PI) : 0;
-    this.say += dt; const s = this.say, open = this.talking ? Math.max(0, Math.sin(s * 17) * 0.5 + Math.sin(s * 11.3 + 1) * 0.45 + Math.sin(s * 5.1) * 0.35) : 0; this.jaw += (open - this.jaw) * ease(26, dt);
+    this.say += dt; const s = this.say, open = this.voice ? this.voice() : this.talking ? Math.max(0, Math.sin(s * 17) * 0.5 + Math.sin(s * 11.3 + 1) * 0.45 + Math.sin(s * 5.1) * 0.35) : 0; this.jaw += (open - this.jaw) * ease(26, dt);
     let yaw = 0, pitch = 0; if (this.goal) { const g = this.goal, r = this.root, dx = g.x - r.position.x, dz = g.z - r.position.z; yaw = wrap(Math.atan2(dx, dz) - r.rotation.y); yaw = Math.abs(yaw) > 1.9 ? 0 : clamp(yaw, -1, 1); pitch = clamp(-Math.atan2(g.y - r.position.y - 1.62, Math.hypot(dx, dz)), -0.4, 0.4); }
     this.yaw += (yaw - this.yaw) * ease(5, dt); this.pitch += (pitch - this.pitch) * ease(5, dt); this.pose();
   }

@@ -6,7 +6,7 @@ import { Gearbox } from './gearbox.js';
 const { sounds: SOUNDS, folder: FOLDER } = AUDIO_ASSETS;
 const BASE = import.meta.env?.BASE_URL ?? './';
 const FORMATS = ['mp3', 'ogg', 'wav', 'm4a'];
-const BUSES = ['music', 'engine', 'environment', 'effects'];
+const BUSES = ['music', 'engine', 'environment', 'effects', 'voices'];
 const MUSIC = { menu: 'menuMusic', race: 'raceMusic', victory: 'victoryMusic', defeat: 'defeatMusic' };
 const MUSIC_FADE = 0.8, WAIT = 4000, RETRY = 15000, KEEP_MUSIC = 2;
 const GROUPS = {
@@ -23,7 +23,7 @@ export const MENU_MUSIC = 'menu';
 
 export class GameAudio {
   constructor() {
-    this.ctx = null; this.vol = { music: 0.6, engine: 0.8, environment: 0.8, effects: 0.8, muted: false };
+    this.ctx = null; this.vol = { music: 0.6, engine: 0.8, environment: 0.8, effects: 0.8, voices: 1, muted: false }; this.duck = 1;
     this.files = new Map();     // path -> { bytes, sound, failed }
     this.shots = new Map();     // one-shot name -> { live, last }
     this.warned = new Set();
@@ -70,10 +70,10 @@ export class GameAudio {
   // { music, engine, environment, effects, muted }, each 0..1. The older { music, sfx } also works.
   setVolumes(v = {}, at_once = false) {
     const pick = (b) => { const x = v[b] ?? (b === 'music' ? undefined : v.sfx) ?? this.vol[b]; return Number.isFinite(+x) ? clamp(+x) : this.vol[b]; };
-    this.vol = { music: pick('music'), engine: pick('engine'), environment: pick('environment'), effects: pick('effects'), muted: !!(v.muted ?? this.vol.muted) };
+    this.vol = { music: pick('music'), engine: pick('engine'), environment: pick('environment'), effects: pick('effects'), voices: clamp(Number.isFinite(+v.voices) ? +v.voices : this.vol.voices), muted: !!(v.muted ?? this.vol.muted) };
     if (!this.ctx) return;
     const t = this.ctx.currentTime, set = (p, x) => (at_once ? p.setValueAtTime(x, t) : p.setTargetAtTime(x, t, 0.05));
-    for (const b of BUSES) set(this.bus[b].gain, this.vol[b]);
+    for (const b of BUSES) set(this.bus[b].gain, this.vol[b] * (b === 'music' ? this.duck : 1));
     set(this.master.gain, this.vol.muted ? 0 : 1);
   }
 
@@ -173,6 +173,24 @@ export class GameAudio {
   drift() { this.play('driftBonus'); }
   gear(up = true) { this.play('gearShift', up ? 1 : 0.7, (up ? 1 : 0.9) * (0.96 + Math.random() * 0.08)); }
   hit(force = 5) { this.play('collision', clamp(0.18 + force * 0.055), 1.12 - clamp(force / 40, 0, 0.25) + (Math.random() - 0.5) * 0.12); }
+
+  // ---- voices in story scenes ----
+  // Says one recorded line, stopping the last. `started` gets { length, loud(t) }: seconds, and how open the mouth is, 0 to 1.
+  // It is never called when there is nothing to hear, and the scene then keeps to reading time.
+  speak(file, started) {
+    this.hush(); if (!file || !this.ctx || this.paused || this.vol.muted || !this.vol.voices) return;
+    const me = (this.voice = { src: null }), asked = now();
+    this.load(file).then((snd) => {
+      if (!snd || this.voice !== me || this.paused || now() - asked > 900) return; // moved on, or too late to match the picture
+      const src = (me.src = this.ctx.createBufferSource()), t0 = this.ctx.currentTime, open = (snd.open ||= mouth(snd.buffer)); src.buffer = snd.buffer; src.connect(this.bus.voices); src.start();
+      started?.({ length: snd.buffer.duration, loud: () => open[Math.floor((this.ctx.currentTime - t0) * 30)] || 0 });
+    }).catch(() => {});
+  }
+  hush() { const v = this.voice; this.voice = null; try { v?.src?.stop(); } catch { /* already over */ } }
+  // Music steps back while people talk
+  scene(on) { this.duck = on ? 0.4 : 1; if (this.ctx) this.bus.music.gain.setTargetAtTime(this.vol.music * this.duck, this.ctx.currentTime, 0.3); if (!on) this.hush(); }
+  // Fetch lines before they are needed, and let go of all others
+  voices(files) { for (const p of this.files.keys()) if (p.startsWith('voices/') && !files.includes(p)) this.files.delete(p); return Promise.all(files.map((p) => this.load(p))).catch(() => {}); }
 
   // ---- loops ----
   // A repeating sound with its own volume. It starts by itself once its file has arrived.
@@ -321,6 +339,13 @@ export class GameAudio {
     this.eng = null;
     for (const n of ENGINE_LOOPS) this.fadeOut(e.v[n], 0.25);
   }
+}
+
+// How loud a voice is, thirty times a second, evened out to 0..1
+function mouth(buffer) {
+  const d = buffer.getChannelData(0), n = Math.round(buffer.sampleRate / 30), out = []; let top = 0.01;
+  for (let i = 0; i < d.length; i += n) { let e = 0, k = 0; for (let j = i; j < Math.min(d.length, i + n); j += 4) { e += d[j] * d[j]; k++; } out.push(Math.sqrt(e / k)); top = Math.max(top, out.at(-1)); }
+  return out.map((x) => clamp((x / top - 0.08) * 1.5));
 }
 
 // ---- finding the true ends of a loop ----

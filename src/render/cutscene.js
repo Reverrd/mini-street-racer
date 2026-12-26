@@ -68,9 +68,10 @@ export class CutScene {
     if (this.done) return; const b = this.script.beats[++this.i]; if (this.now?.drive) for (const [n, p] of Object.entries(this.now.drive)) { const e = this.cars[n]; if (e) { this.park(e, ...p.at(-1), e.turn); e.f.speed = e.f.vx = e.f.vz = 0; } }
     if (this.now?.walk) for (const [n, p] of Object.entries(this.now.walk)) { const a = this.cast[n]; a.at = p; this.put(...p, a.root.position); a.play('idle'); a.root.rotation.y = a.to ? this.toward(a, a.to) : a.root.rotation.y; }
     if (!b) { this.done = true; this.say(null); this.siren(0); return; }
-    this.t = 0; this.view.cut = true; for (const n of Object.keys(b.drive || {})) if (this.cars[n]) this.cars[n].m.rolling = false; const line = Array.isArray(b), hidden = line ? [] : b.hide || []; for (const [n, a] of Object.entries(this.cast)) if (n !== 'vesperFace') { a.root.visible = !hidden.includes(n); a.talking = false; if (a.clip !== 'walk' && a.clip !== 'walk2') a.play('idle'); }
+    this.t = 0; this.view.cut = true; for (const n of Object.keys(b.drive || {})) if (this.cars[n]) this.cars[n].m.rolling = false; const line = Array.isArray(b), hidden = line ? [] : b.hide || []; for (const [n, a] of Object.entries(this.cast)) if (n !== 'vesperFace') { a.root.visible = !hidden.includes(n); a.talking = false; a.voice = null; if (a.clip !== 'walk' && a.clip !== 'walk2') a.play('idle'); }
     if (line) {
-      const [who, text, how = 'close'] = b, a = this.cast[who]; this.phone = how === 'phone'; this.now = { line: true, who, how, t: readTime(text) }; this.say(who, text, this.phone);
+      const [who, text, how = 'close'] = b, a = this.cast[who]; this.phone = how === 'phone'; this.now = { line: true, who, how, t: readTime(text) }; const mine = this.now;
+      this.say(who, text, this.phone, ({ length, loud }) => { if (this.now !== mine) return; mine.t = Math.max(1.6, this.t + length + 0.45); if (a && !this.phone) a.voice = loud; }); // heard: the shot lasts as long as the line
       if (a && !this.phone) { a.talking = text.length > 2; a.say = 0; a.play('talk'); for (const o of Object.values(this.cast)) if (o !== a) { o.goal = a.face(); if (o === a.to) o.play('listen'); } } else this.cast.you?.play('listen'); // on the phone: the player stands and listens
     } else {
       this.phone = false; this.now = b; this.say(null, b.text); if (b.bare) { this.cast.vesper.hat.visible = false; this.cast.vesper.wisps(!this.view.q.lite); } for (const [n, c] of Object.entries(b.act || {})) this.cast[n]?.play(c);

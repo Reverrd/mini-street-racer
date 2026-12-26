@@ -1,8 +1,10 @@
 // Sound: every file is there, the gearbox behaves, and nothing the files do can break the game.
-import { readFileSync, existsSync, statSync } from 'node:fs';
+import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
 import { AUDIO_ASSETS } from '../src/data/audioAssets.js';
 import { TRACKS } from '../src/data/tracks.js';
 import { CARS } from '../src/data/cars.js';
+import { HEROES, PEOPLE } from '../src/data/story.js';
+import { allLines } from '../src/data/voices.js';
 import { Gearbox } from '../src/core/gearbox.js';
 import { GameAudio, MENU_MUSIC, mp3Marks, loopPoints } from '../src/core/audio.js';
 
@@ -23,6 +25,11 @@ for (const p of paths.filter((p) => S.raceMusic.file === p || p.includes('engine
   const b = readFileSync(new URL(p, DIR)), m = mp3Marks(b.buffer.slice(b.byteOffset, b.byteOffset + b.length));
   ok(m && m.length > m.rate, `loop marks not found in ${p}`);
 }
+
+// ---- voices: every line of the story is recorded, for both drivers, and nothing is left over ----
+const spoken = allLines(HEROES), have = readdirSync(new URL('voices/', DIR)).filter((f) => f.endsWith('.mp3'));
+for (const l of spoken) { const u = new URL(l.file, DIR); ok(PEOPLE[l.who], `nobody is called ${l.who}`); ok(existsSync(u) && statSync(u).size > 1500, `not recorded, run tools/make_voices.py: ${l.who}, "${l.text}"`); }
+for (const f of have) ok(spoken.some((l) => l.file === `voices/${f}`), `recording no longer used: ${f}`);
 
 // ---- gearbox ----
 const dt = 1 / 60, spec = { top: 60 };
@@ -128,4 +135,11 @@ for (const [name, r, d] of [['missing', (u) => answer(u, { status: 404 })], ['ht
   p = loopPoints(buf(45676, () => 0.5), marks); ok(near(p.start, 1105) && near(p.end, 45205), 'padding left in by the browser');
   p = loopPoints(buf(45000, (i) => (i < 700 || i >= 44500 ? 0 : 0.5)), null); ok(near(p.start, 700) && near(p.end, 44500), 'silence cut without marks');
 }
-console.log(bad ? `${bad} audio checks failed` : `Audio is fine (${paths.length} files)`); process.exit(bad ? 1 : 0);
+{
+  const a = fresh((u) => answer(u)), heard = [], say = (n) => a.speak(`voices/${n}.mp3`, (x) => heard.push([n, x]));
+  say('early'); a.unlock(); await a.voices(['voices/one.mp3', 'voices/two.mp3']); say('one'); await wait(); ok(playing('voices/one') === 1 && heard.length === 1 && heard[0][1].loud() > 0.5, 'a line is heard and moves the mouth');
+  say('two'); await wait(); ok(playing('voices/one') === 0 && playing('voices/two') === 1, 'one voice at a time');
+  say('one'); a.hush(); await wait(); ok(playing('voices/') === 0, 'skipping stops the voice'); const n = heard.length;
+  a.setVolumes({ voices: 0 }); say('one'); await wait(); ok(heard.length === n && playing('voices/') === 0, 'voices switched off'); a.setVolumes({ voices: 1, music: 0.5 }); a.scene(true); ok(Math.abs(a.bus.music.gain.value - 0.2) < 1e-6, 'music steps back'); a.scene(false); ok(a.bus.music.gain.value === 0.5, 'and returns');
+}
+console.log(bad ? `${bad} audio checks failed` : `Audio is fine (${paths.length} files, ${spoken.length} spoken lines)`); process.exit(bad ? 1 : 0);

@@ -157,7 +157,7 @@ const GRAPHICS = {
 export const settings = ({ confirm, note }) => {
   const s = save.settings, slide = (k, label, min, max) => `<div class="row"><label for="s-${k}">${label}</label><input id="s-${k}" type="range" min="${min}" max="${max}" step="0.05" value="${s[k]}" data-range="${k}"></div>`;
   return `<section class="page settings">${head('Settings')}<div class="rows">
-    ${slide('music', 'Music', 0, 1)}${slide('engine', 'Engine and tyres', 0, 1)}${slide('environment', 'Surroundings', 0, 1)}${slide('effects', 'Effects and buttons', 0, 1)}
+    ${slide('music', 'Music', 0, 1)}${slide('engine', 'Engine and tyres', 0, 1)}${slide('environment', 'Surroundings', 0, 1)}${slide('effects', 'Effects and buttons', 0, 1)}${slide('voices', 'Voices', 0, 1)}
     <div class="row"><label>All sound</label>${seg('muted', [[false, 'On'], [true, 'Muted']], s.muted)}</div>
     ${steering(note)}
     ${slide('steer', 'Steering strength', 0.6, 1.4)}

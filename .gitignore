@@ -6,3 +6,4 @@ __pycache__/
 desktop/out
 desktop/pictures
 smoke-data-*
+.env*

@@ -13,6 +13,7 @@ import { carById } from './data/cars.js';
 import { trackById } from './data/tracks.js';
 import { LEVELS, DIFFICULTY, QUICK_RIVALS, PEOPLE, HEROES, levelSetup } from './data/story.js';
 import * as scenes from './data/scenes.js';
+import { voiceFile, linesOf } from './data/voices.js';
 import { CutScene, loadCast } from './render/cutscene.js';
 import { Studio } from './render/studio.js';
 import { RaceView, loadRace, CAMERAS } from './render/raceView.js';
@@ -89,6 +90,7 @@ async function leaveRace(then) {
 }
 
 function endRace() {
+  audio.scene(false);
   cut?.dispose(); for (const f of Object.values(cast?.files || {})) f.g.dispose(); cut = cast = null;
   view?.dispose(); view = null; race = null; lesson = null; paused = false;
   input.enabled = false; input.clear(); hud.hide(); audio.stopEngine(); audio.ambience(null); closeOverlay();
@@ -118,12 +120,12 @@ function learned() { if (!save.taught) { save.taught = true; persist(); } }
 // ---------- story scenes ----------
 const scenesOf = (s) => (s.level == null || !save.settings.scenes ? [] : [scenes.before[s.level], scenes.after[s.level], ...(s.police ? [scenes.caught] : [])]);
 function makeScene(script) {
-  return new CutScene(view, script, cast, { calm: calm.matches, siren: (n) => audio.siren(n), say: (who, text, phone) => { const n = $('#ui .caption'); if (n) n.innerHTML = screens.caption(who && PEOPLE[who === 'you' ? save.hero : who], text, phone); } });
+  return new CutScene(view, script, cast, { calm: calm.matches, siren: (n) => audio.siren(n), say: (who, text, phone, started) => { const me = who === 'you' ? save.hero || HEROES[0] : who; if (who && started && screen === 'scene') audio.speak(voiceFile(me, text), started); else audio.hush(); const n = $('#ui .caption'); if (n) n.innerHTML = screens.caption(who && PEOPLE[who === 'you' ? save.hero : who], text, phone); } });
 }
 let afterCut = null;
-function rollScene(script, then) { ui.innerHTML = screens.scene(); screen = 'scene'; hud.hide(); cut = makeScene(script); view.still = true; afterCut = then; }
+function rollScene(script, then) { ui.innerHTML = screens.scene(); screen = 'scene'; hud.hide(); audio.scene(true); cut = makeScene(script); view.still = true; afterCut = then; }
 function sceneOver(quiet) {
-  if (!cut || busy) return; const then = afterCut; busy = true; const close = () => { cut?.dispose(); cut = null; view.still = false; then(); };
+  if (!cut || busy) return; const then = afterCut; busy = true; const close = () => { audio.scene(false); cut?.dispose(); cut = null; view.still = false; then(); };
   (quiet ? Promise.resolve(close()) : transition(close)).then(() => { busy = false; });
 }
 
@@ -158,6 +160,7 @@ async function startRace(s, opening = false) {
     release(s.track.theme.kind); trimmed = 0; capped = false; before = 0;
     const q = QUALITY[level()], bar = (n) => { const b = $('.loadbar i'); if (b) b.style.transform = `scaleX(${n})`; };
     const acts = scenesOf(s), [files, folk] = await Promise.all([loadRace(race, q, (n) => bar(n * 0.7)), acts.length ? loadCast(acts, save.hero || HEROES[0]) : null]);
+    const spoken = acts.length && folk ? linesOf(opening ? acts : acts.slice(1), save.hero || HEROES[0]).map((l) => l.file) : [], voices = audio.voices(spoken); // only this race's lines are kept
     await wait(30);
     view = new RaceView(race, files, renderer, { q, shake: save.settings.shake && !calm.matches, camera: save.settings.camera });
     renderer.toneMappingExposure = view.look.exposure;
@@ -166,7 +169,7 @@ async function startRace(s, opening = false) {
     draw(view.scene, view.camera, view.frameInfo()); // first frame uploads the pictures while the loading screen still covers it
     cast = folk; const first = opening && cast && scenes.before[s.level];
     if (first) { cut = makeScene(first); cut.update(0.001); draw(view.scene, view.camera, view.frameInfo()); cut.dispose(); cut = null; } // the actors' pictures too
-    bar(1); await sounds;
+    bar(1); await sounds; if (first) await Promise.race([voices, wait(5000)]);
     await wait(Math.max(0, 1200 - (performance.now() - t0)));
     await transition(() => { if (!first) return beginRace(); audio.ambience(s.track.theme.kind); audio.playMusic(MENU_MUSIC); rollScene(first, beginRace); });
   } catch (e) {
