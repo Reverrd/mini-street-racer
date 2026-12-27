@@ -40,6 +40,8 @@ jobs:
           node smoke.mjs 'out/win-ia32-unpacked/Mini Street Racer.exe' pictures/32-bit
           if ($LASTEXITCODE) { exit 1 }
           node smoke-update.mjs 'C:\msr\Mini Street Racer.exe' ../dist
+          if ($LASTEXITCODE) { exit 1 }
+          node smoke-resume.mjs 'C:\msr\Mini Street Racer.exe' ../dist pictures/downloading.png
           exit $LASTEXITCODE
       - uses: actions/upload-artifact@v4
         if: always()
@@ -66,6 +68,7 @@ jobs:
           lipo -archs "/Applications/Mini Street Racer.app/Contents/MacOS/Mini Street Racer"
           node desktop/smoke.mjs "/Applications/Mini Street Racer.app/Contents/MacOS/Mini Street Racer" pictures
           node desktop/smoke-update.mjs "/Applications/Mini Street Racer.app/Contents/MacOS/Mini Street Racer" game
+          node desktop/smoke-resume.mjs "/Applications/Mini Street Racer.app/Contents/MacOS/Mini Street Racer" game pictures/downloading.png
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "pictures-${{ matrix.os }}", path: pictures }

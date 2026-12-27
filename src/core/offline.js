@@ -1,11 +1,15 @@
 // Saves the game for offline play and watches for new versions. Published builds only.
 import { desktop } from './install.js';
 export const offline = { ready: desktop, // the downloaded app has every file inside it
-   update: false, onchange: () => {} };
+   update: false, progress: null, onchange: () => {}, onprogress: () => {} };
 
 export function startOffline() {
   // The Mac and Windows app fetches new versions itself, and says when one is ready
-  if (desktop) return addEventListener('appupdate', () => { offline.update = true; offline.onchange('update'); });
+  if (desktop) {
+    addEventListener('appprogress', (e) => { const p = e.detail; if (offline.update || !(p?.total > 0)) return; offline.progress = p; offline.onprogress(); });
+    addEventListener('appupdate', () => { offline.update = true; offline.progress = null; offline.onchange('update'); });
+    return;
+  }
   const sw = navigator.serviceWorker;
   if (!import.meta.env.PROD || !sw) return;
   const had = !!sw.controller; // already saved from an earlier visit

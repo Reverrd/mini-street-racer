@@ -56,7 +56,7 @@ export const before = [
   { at: 70, cars: { you: [3, -2, 0], Sable: [-3, 6, 180], Ash: [-3.2, -4, 0] }, cast: { dock: [-0.9, 1.2, 'you'], you: [1, 1.5, 'dock'], marlo: [1.7, -0.2, 'dock'] }, beats: [
     wide(3.2, { cam: [5.5, 13, 0.8], to: [4.5, 11, 1.1], text: 'Container Row, 19:20. The last night.' }),
     ['dock', 'Vesper’s crew has the harbour tonight. My harbour. They brought folding chairs.', 'two', 'angry>furious>contempt', 'you:curious'], ['you', 'Folding chairs.', 'close', 'amused'], ['dock', 'With cup holders.', 'close', 'angry', 'you:amused!'],
-    ['marlo', 'Win, and do it sideways. 4,000 drift points. I want them to remember it.', 'close', 'excited>determined>proud', 'you:happy'], ['dock', 'And leave the chairs. I’m keeping the chairs.', 'over', 'determined>wry', 'you:amused!'] ] },
+    ['marlo', 'Win, and win it well. Sideways, if you fancy it. I want them to remember it.', 'close', 'excited>determined>proud', 'you:happy'], ['dock', 'And leave the chairs. I’m keeping the chairs.', 'over', 'determined>wry', 'you:amused!'] ] },
   { at: 100, cars: { you: [2.6, -3, 0], cop: [-2.6, 40, 180], cop2: [2.6, 44, 180] }, cast: { static: [-0.9, 0.6, 'you'], you: [1, 1.1, 'static'], marlo: [1.4, -0.9, 'static'] }, beats: [
     { t: 3.2, cam: [-5, -10, 1.1], to: [-4, -9, 1.3], look: [1, 6, 1.1], siren: 0.3, text: 'Glass Mile, 23:15' },
     ['static', 'We’ve got recordings of Vesper’s calls. Someone has to keep the police busy while I walk them in the front door.', 'two', 'excited>tense', 'you:excited'], ['you', 'How busy?', 'close', 'doubt'],

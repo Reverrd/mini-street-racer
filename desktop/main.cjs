@@ -11,18 +11,27 @@ protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: t
 
 // A test may point the app at this same computer instead, and nowhere else
 const TEST = process.env.MSR_UPDATE_URL, URL_BASE = /^http:\/\/127\.0\.0\.1:\d+\/$/.test(TEST || '') ? TEST : 'https://reverrd.github.io/mini-street-racer/';
-const get = (url) => new Promise((done, fail) => {
+const get = (url, onBytes = () => {}) => new Promise((done, fail) => {
   const r = net.request({ url, redirect: 'error' }), parts = [];
   const stuck = setTimeout(() => { r.abort(); fail(new Error('timed out')); }, 300000);
   r.on('response', (s) => {
-    s.on('data', (d) => parts.push(d)); s.on('error', fail);
+    s.on('data', (d) => { parts.push(d); if (s.statusCode === 200) onBytes(d.length); }); s.on('error', fail); s.on('aborted', () => fail(new Error('cut off')));
     s.on('end', () => { clearTimeout(stuck); s.statusCode === 200 ? done(Buffer.concat(parts)) : fail(new Error('answer ' + s.statusCode)); });
   });
   r.on('error', (e) => { clearTimeout(stuck); fail(e); }); r.end();
 });
 let updater;
+let told = 0, seen = null, again;
+const tell = (code) => win?.webContents.executeJavaScript(code + '; 1').catch(() => {});
+// How far a download has got, for the menu. `stuck`: the connection dropped, and it will carry on by itself
+function progress(done, total, stuck = false) {
+  seen = { done, total, stuck }; if (!stuck && done < total && Date.now() - told < 400) return;
+  told = Date.now(); tell(`dispatchEvent(new CustomEvent('appprogress', { detail: ${JSON.stringify(seen)} }))`);
+}
 async function lookForUpdate() {
-  if (await updater.check() && win) win.webContents.executeJavaScript("dispatchEvent(new Event('appupdate')); 1").catch(() => {});
+  clearTimeout(again); const ready = await updater.check();
+  if (ready) { seen = null; tell("dispatchEvent(new Event('appupdate'))"); }
+  else if (updater.failed) { if (seen) progress(seen.done, seen.total, true); again = setTimeout(lookForUpdate, 60000); }
 }
 
 let win;
@@ -35,6 +44,7 @@ function open() {
   win.on('closed', () => { win = null; });
   // The game counts as working once its menu is on screen
   win.webContents.on('did-finish-load', () => {
+    if (seen) progress(seen.done, seen.total, seen.stuck);
     const w = win; let n = 0;
     const look = () => { if (w.isDestroyed() || ++n > 60) return; w.webContents.executeJavaScript("!!document.querySelector('#ui [data-act]') && !document.querySelector('#ui [data-act=reload]:only-of-type')").then((ok) => (ok ? updater.worked() : setTimeout(look, 1000))).catch(() => {}); };
     look();
@@ -50,7 +60,7 @@ else {
     c.setWindowOpenHandler(({ url }) => { if (url.startsWith('https://github.com/Reverrd/mini-street-racer/')) shell.openExternal(url); return { action: 'deny' }; });
   });
   app.whenReady().then(() => {
-    updater = new Updater({ built: GAME, store: path.join(app.getPath('userData'), 'game-updates'), url: URL_BASE, get, log: (m) => console.log('update:', m) });
+    updater = new Updater({ built: GAME, store: path.join(app.getPath('userData'), 'game-updates'), url: URL_BASE, get, log: (m) => console.log('update:', m), progress });
     updater.start();
     protocol.registerFileProtocol('app', (req, done) => {
       const name = decodeURIComponent(new URL(req.url).pathname), root = name === '/index.html' ? updater.use() : updater.now; // a new version starts with a fresh page

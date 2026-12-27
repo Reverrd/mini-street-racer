@@ -586,6 +586,7 @@ async function boot() {
   makeStudio();
   audio.setVolumes(save.settings); audio.playMusic(MENU_MUSIC);
   bindUI(); resize(); show('menu');
+  offline.onprogress = () => { if (screen !== 'menu') return; const el = ui.querySelector('.loading'); if (el) el.innerHTML = screens.updateText(); else refresh(); };
   offline.onchange = () => { if (screen === 'menu' || screen === 'settings') refresh(); };
   install.onchange = () => { if (screen === 'app') refresh(); };
   startOffline();

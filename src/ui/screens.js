@@ -32,11 +32,14 @@ const steering = (note) => { const s = save.settings, t = isTouch();
 
 const fullRow = () => (document.fullscreenEnabled ? `<div class="row steering"><label>Fill the screen in races</label>${seg('full', [[false, 'Off'], [true, 'On']], save.settings.full)}</div>` : '');
 
+// The desktop app fetching a new version.
+export const updateText = () => { const { done, total, stuck } = offline.progress, mb = (n) => (n / 1e6).toFixed(1); return `<i style="width:${Math.round(100 * done / total)}%"></i><b>${stuck ? 'Update paused, waiting for the internet' : `Downloading update, ${Math.floor(100 * done / total)}%`}</b><small>${mb(done)} of ${mb(total)} MB. You can play or quit: it carries on where it stopped.</small>`; };
+
 export const menu = () => {
   const next = levelAt(save.level), n = phaseOf(save.level);
   return `<section class="menu">
     ${wallet()}
-    ${offline.update ? '<button class="btn main fresh" data-act="reload">Update ready, tap to load</button>' : ''}
+    ${offline.update ? '<button class="btn main fresh" data-act="reload">Update ready, tap to load</button>' : offline.progress ? `<div class="fresh loading" role="status">${updateText()}</div>` : ''}
     <h1 class="logo"><span>Mini</span><span>Street</span><span>Racer</span></h1>
     <nav>
       <button class="big" data-act="go" data-to="story"><b>Story mode</b><small>Phase ${n + 1}, level ${save.level + 1}. ${next.title}</small></button>

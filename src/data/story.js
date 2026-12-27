@@ -77,7 +77,7 @@ export const LEVELS = [
     rivals: [['Dockside', 'brute', '#ff7a3c', 0.86], ['Odds', 'wren', '#f4f1ea', 0.88], ['Neon Jo', 'wren', '#ff4f9a', 0.89], ['Hush', 'wren', '#5b7f8c', 0.91]],
   },
   {
-    night: 2, track: 'harbour', busy: 'none', title: 'The yard', clock: '19:20', reward: 3600, need: { place: 1, drift: 4000 }, ease: 0.15,
+    night: 2, track: 'harbour', busy: 'none', title: 'The yard', clock: '19:20', reward: 3600, need: { place: 1 }, ease: 0.15,
     win: ['dock', 'Good chairs, these.'],
     rivals: [['Quill', 'wren', '#c9c4ff', 0.9], ['Ash', 'yokai', '#6b6f7a', 0.885], ['Sable', 'apogee', '#23242e', 0.83]],
   },
