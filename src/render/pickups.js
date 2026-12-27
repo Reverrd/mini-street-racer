@@ -27,7 +27,7 @@ export class PickupView {
     this.bubble = new THREE.Mesh(ball, this.orbs[0].shell.material.clone()); keep(this.bubble.material); this.bubble.material.uniforms.time = shared.uTime; this.bubble.material.uniforms.col = { value: new THREE.Color(POWERS.shield.color) }; keepMask(this.bubble.material); this.bubble.scale.set(1.5, 1.05, 2.7); this.bubble.visible = false; this.bubble.renderOrder = 4; world.scene.add(this.bubble);
   }
 
-  at(o, out) { const T = this.view.race.track, c = T.at(o.s, out); return [c.x - c.tz * o.lat, c.y + o.high, c.z + c.tx * o.lat]; }
+  at(o, out) { const T = this.view.race.track, c = T.route(o.s, o.arm, out); return [c.x - c.tz * o.lat, c.y + o.high, c.z + c.tx * o.lat]; }
   take(o) { const [x, y, z] = this.at(o, {}); if (o.kind === 'coin') { this.fly.push({ x, y: y + 0.95, z, t: 0 }); this.view.fx.glint(x, y + 0.9, z, [6, 3.6, 0.5], 5); } else { const c = new THREE.Color(POWERS[o.kind].color); this.view.fx.glint(x, y + 1.3, z, [c.r * 7, c.g * 7, c.b * 7], 30); } }
 
   update(dt) {
@@ -40,7 +40,7 @@ export class PickupView {
     this.coins.count = n; this.coins.instanceMatrix.needsUpdate = true;
     near.sort((a, b) => a[0] - b[0]); this.orbs.forEach((b, i) => { const it = near[i]; b.g.visible = !!it; if (!it) return; const [d, o] = it, P = POWERS[o.kind], [x, y, z] = this.at(o, tmp); if (b.kind !== o.kind) { b.kind = o.kind; b.col.value.set(P.color); b.icon.material.map = this.faces[o.kind]; b.icon.material.needsUpdate = true; b.halo.material.color.set(P.color); b.ring.material.color.set(P.color).multiplyScalar(1.8); }
       b.g.position.set(x, y + 1.35 + Math.sin(this.t * 2.1 + o.s) * 0.13, z); b.g.scale.setScalar(Math.min(1, (FAR - d) / 25)); b.ring.rotation.set(Math.PI / 2 + Math.sin(this.t * 1.3) * 0.35, this.t * 0.9, 0); });
-    const s = this.P.on.shield || 0, B = this.bubble; B.visible = s > 0 && !still && this.view.mode !== 'bonnet' && !(s < 2 && Math.sin(this.t * 20) > 0.2); if (B.visible) { B.position.set(p.x, p.y + 0.72, p.z); B.rotation.y = p.h; }
+    const s = this.P.on.shield || 0, B = this.bubble; B.visible = s > 0 && !still && !['bonnet', 'cockpit'].includes(this.view.mode) && !(s < 2 && Math.sin(this.t * 20) > 0.2); if (B.visible) { B.position.set(p.x, p.y + 0.72, p.z); B.rotation.y = p.h; }
   }
   dispose() { this.group.removeFromParent(); this.bubble.removeFromParent(); this.coins.dispose(); for (const x of this.trash) x.dispose(); }
 }

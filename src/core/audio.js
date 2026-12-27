@@ -11,9 +11,9 @@ const MUSIC = { menu: 'menuMusic', race: 'raceMusic', victory: 'victoryMusic', d
 const MUSIC_FADE = 0.8, WAIT = 4000, RETRY = 15000, KEEP_MUSIC = 2;
 const GROUPS = {
   menu: ['click', 'back', 'denied', 'transition', 'menuMusic', 'coin', 'unlockCar'],
-  race: ['engineIdle', 'engineAccel', 'engineRev', 'engineBraking', 'countdown', 'go', 'collision', 'glass', 'wreckage', 'explosion', 'gearShift', 'skid', 'boost', 'wind', 'scrape', 'lap', 'siren', 'driftBonus', 'denied', 'coin', 'victory', 'defeat', 'pulseFire', 'pulseHit', 'lock', 'milestone', 'objective', 'checkpoint', 'coinPick', 'powerUp'],
+  race: ['engineIdle', 'engineAccel', 'engineRev', 'engineBraking', 'countdown', 'go', 'collision', 'glass', 'wreckage', 'explosion', 'gearShift', 'skid', 'boost', 'wind', 'scrape', 'lap', 'siren', 'driftBonus', 'denied', 'coin', 'victory', 'defeat', 'pulseFire', 'pulseHit', 'lock', 'milestone', 'objective', 'checkpoint', 'coinPick', 'powerUp', 'horn', 'hornBig', 'passBy', 'gravel', 'crashBig', 'policeRadio', 'roadblock'],
 };
-const ENGINE_LOOPS = ['engineIdle', 'engineAccel', 'engineRev', 'engineBraking', 'skid', 'boost', 'wind', 'scrape'];
+const ENGINE_LOOPS = ['engineIdle', 'engineAccel', 'engineRev', 'engineBraking', 'skid', 'boost', 'wind', 'scrape', 'gravel'];
 
 const clamp = (v, a = 0, b = 1) => (v < a ? a : v > b ? b : v);
 const smooth = (v) => { v = clamp(v); return v * v * (3 - 2 * v); };
@@ -173,6 +173,8 @@ export class GameAudio {
   lap() { this.play('lap'); }
   coin() { this.play('coin'); }
   unlockCar() { this.play('unlockCar'); }
+  horn(near = 1, big = false) { this.play(big ? 'hornBig' : 'horn', clamp(near) ** 1.5, 0.94 + Math.random() * 0.14); }
+  whoosh(near = 1, big = false) { this.play('passBy', clamp(near), (big ? 0.72 : 1) * (0.93 + Math.random() * 0.14)); }
   win() { this.play('victory'); }
   lose() { this.play('defeat'); }
   drift() { this.play('driftBonus'); }
@@ -325,11 +327,14 @@ export class GameAudio {
     const speed = Math.abs(car.speed) || 0, x = Math.min(1.25, speed / (car.spec?.top || 60));
     // Tyres complain in a slide, and mutter when a grippy car is turned hard
     const turn = dt > 0 && e.h != null ? Math.abs(Math.atan2(Math.sin(car.h - e.h), Math.cos(car.h - e.h))) / dt * speed : 0; e.h = car.h; e.side = (e.side || 0) + (turn - (e.side || 0)) * Math.min(1, dt * 9);
-    const slide = car.airT ? 0 : Math.max(clamp((Math.abs(car.slip || 0) - 0.1) * 2.6) * clamp(speed / 16), clamp((e.side - 19) / 26) * 0.42, car.braking && speed > 22 ? 0.3 : 0) * (car.offroad ? 0.35 : 1);
+    const slide = car.airT ? 0 : Math.max(clamp((Math.abs(car.slip || 0) - 0.1) * 2.6) * clamp(speed / 16), clamp((e.side - 19) / 26) * 0.42, car.braking && speed > 22 ? 0.3 : 0) * (car.offroad ? 0.35 : 1 - 0.8 * clamp(+car.loose || 0));
     this.level(v.skid, slide * SOUNDS.skid.volume, slide ? 0.05 : 0.09);
     this.speed(v.skid, 0.86 + 0.22 * x + 0.1 * slide);
-    this.level(v.wind, (x * x * 0.75 + (car.offroad ? 0.25 * clamp(speed / 20) : 0)) * SOUNDS.wind.volume, 0.15);
+    this.level(v.wind, x * x * 0.75 * SOUNDS.wind.volume, 0.15);
     this.speed(v.wind, 0.9 + 0.5 * x);
+    const dirt = car.airT ? 0 : Math.max(clamp(+car.loose || 0), car.offroad ? 0.6 : 0) * clamp(speed / 26);   // stones under the tyres, more so in a slide
+    this.level(v.gravel, dirt * (0.75 + 0.5 * clamp(Math.abs(car.slip || 0) * 2)) * SOUNDS.gravel.volume, 0.07);
+    this.speed(v.gravel, 0.75 + 0.4 * x);
     this.level(v.boost, car.boosting ? SOUNDS.boost.volume : 0, car.boosting ? 0.05 : 0.14);
     this.speed(v.boost, 0.92 + 0.16 * x);
     this.level(v.scrape, car.scrape > 0 ? SOUNDS.scrape.volume * clamp(0.4 + speed / 50) : 0, 0.04);
@@ -341,6 +346,13 @@ export class GameAudio {
     this.speed(v, clamp(rpm / (s.rpm || 3500) * this.eng.pitch, 0.2, 4));
   }
 
+  // In a tunnel the car's own noise comes back off the walls: two short echoes, side by side
+  tunnel(on) {
+    if (!this.ctx || !!on === !!this.inTunnel) return; this.inTunnel = !!on;
+    if (!this.echo) { const c = this.ctx, g = (this.echo = c.createGain()); g.gain.value = 0; g.connect(this.master); for (const [sec, back] of [[0.061, 0.45], [0.097, 0.38]]) { const d = c.createDelay(0.2), f = c.createGain(); d.delayTime.value = sec; f.gain.value = back; this.bus.engine.connect(d); d.connect(f); f.connect(d); d.connect(g); } }
+    this.echo.gain.setTargetAtTime(on ? 0.34 : 0, this.ctx.currentTime, on ? 0.06 : 0.2);
+  }
+
   // Police siren: loud when they are close. 0 switches it off
   siren(near) {
     if (!this.ctx) return;
@@ -350,10 +362,14 @@ export class GameAudio {
   }
   glass(near = 1) { this.play('glass', near, 0.92 + Math.random() * 0.16); }
   wreckage(kind) { if (kind === 'station') this.play('explosion'); this.play('wreckage', { sign: 0.5, drums: 0.6 }[kind] || 1, { sign: 1.35, drums: 1.15 }[kind] || 0.95 + Math.random() * 0.1); }
+  // Into a roadblock: metal, glass and weight, by how hard. radio: a burst of police chatter. roadblock: air horn and tyres as they take up places
+  crash(k = 0.5) { this.play('crashBig', 0.45 + 0.55 * k, 1.12 - 0.22 * k); if (k > 0.35) this.glass(0.6 + 0.4 * k); this.hit(8 + k * 22); }
+  radio() { this.play('policeRadio', 1, 0.94 + Math.random() * 0.12); }
+  roadblock() { this.play('roadblock', 1); this.radio(); }
   land(force = 6) { this.play('collision', clamp(0.1 + force * 0.04), 0.62 + Math.random() * 0.08); }
 
   stopEngine() {
-    this.siren(0);
+    this.siren(0); this.tunnel(false);
     this.wantEngine = null;
     const e = this.eng;
     if (!e) return;

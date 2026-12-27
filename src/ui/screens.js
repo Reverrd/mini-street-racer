@@ -2,10 +2,11 @@
 import { save, storageOk } from '../core/save.js';
 import { CARS, carById, carStats } from '../data/cars.js';
 import { TRACKS, trackById } from '../data/tracks.js';
-import { LEVELS, NIGHTS, PEOPLE, HEROES, DIFFICULTY, describeNeed } from '../data/story.js';
+import { LEVELS, levelAt, goalsAt, NIGHTS, PEOPLE, HEROES, DIFFICULTY, describeNeed } from '../data/story.js';
 import { before } from '../data/scenes.js';
-import { STORY_GOALS, WORDS, CHALLENGES, BADGES, UPGRADES, STEPS_UP, rankOf, tuned } from '../data/goals.js';
-import { starsOf } from '../game/career.js';
+import { PHASE_SIZE, phaseOf, phaseAt } from '../data/phases.js';
+import { WORDS, CHALLENGES, BADGES, UPGRADES, STEPS_UP, rankOf, tuned } from '../data/goals.js';
+import { starsOf, phaseScore } from '../game/career.js';
 import { install, HOWTO, DEVICES, DOWNLOADS } from '../core/install.js';
 import { offline } from '../core/offline.js';
 import { formatTime } from '../game/race.js';
@@ -32,13 +33,13 @@ const steering = (note) => { const s = save.settings, t = isTouch();
 const fullRow = () => (document.fullscreenEnabled ? `<div class="row steering"><label>Fill the screen in races</label>${seg('full', [[false, 'Off'], [true, 'On']], save.settings.full)}</div>` : '');
 
 export const menu = () => {
-  const done = save.level >= LEVELS.length, next = LEVELS[save.level];
+  const next = levelAt(save.level), n = phaseOf(save.level);
   return `<section class="menu">
     ${wallet()}
     ${offline.update ? '<button class="btn main fresh" data-act="reload">Update ready, tap to load</button>' : ''}
     <h1 class="logo"><span>Mini</span><span>Street</span><span>Racer</span></h1>
     <nav>
-      <button class="big" data-act="go" data-to="story"><b>Story mode</b><small>${done ? 'Every race won' : `Race ${save.level + 1} of ${LEVELS.length}, ${next.title}`}</small></button>
+      <button class="big" data-act="go" data-to="story"><b>Story mode</b><small>Phase ${n + 1}, level ${save.level + 1}. ${next.title}</small></button>
       <button class="big" data-act="go" data-to="quick"><b>Quick play</b></button>
       <button class="big" data-act="go" data-to="challenges"><b>Challenges</b></button>
       <button class="big" data-act="go" data-to="garage"><b>Garage</b></button>
@@ -51,25 +52,30 @@ export const menu = () => {
 // Going back to race 1: only the story starts over
 const startOver = (ask) => (!save.level ? '' : `<li class="chapter over-again">${ask ? '<p>Go back to the first race and choose who you are again? You keep your cars and credits.</p><button class="btn main" data-act="again-yes">Start again</button><button class="btn" data-act="again-no">Keep my place</button>' : '<button class="btn" data-act="again">Start the story again</button>'}</li>`);
 
-export const story = ({ again } = {}) => `<section class="page">${head('Story mode')}
-  <ol class="night">${startOver(again)}${LEVELS.map((L, i) => {
-    const t = trackById(L.track, L.flip), locked = i > save.level, done = i < save.level, first = L.night !== LEVELS[i - 1]?.night;
-    return `${first ? `<li class="chapter"><h2>${NIGHTS[L.night]}</h2></li>` : ''}<li><button class="stop ${done ? 'done' : ''} ${i === save.level ? 'next' : ''}" data-act="level" data-i="${i}" ${locked ? 'disabled' : ''}>
+// One phase of ten levels at a time, with tabs for the ones you have reached and a look at the next
+export const story = ({ again, phase = phaseOf(save.level) } = {}) => { const here = phaseOf(save.level), P = phaseAt(phase), S = phaseScore(save, phase), list = Array.from({ length: PHASE_SIZE }, (_, k) => phase * PHASE_SIZE + k);
+  return `<section class="page" style="--tint:${P.tint}">${head('Story mode')}
+  <nav class="phases" aria-label="Phases">${Array.from({ length: here + 2 }, (_, n) => n).slice(Math.max(0, Math.min(here, phase) - 4)).map((n) => `<button data-act="phase" data-n="${n}" aria-pressed="${n === phase}" style="--tint:${phaseAt(n).tint}"><small>Phase ${n + 1}</small><b>${phaseAt(n).name}</b>${n > here ? ICON.lock : n < here ? ICON.tick : ''}</button>`).join('')}</nav>
+  <ol class="night">${phase ? '' : startOver(again)}<li class="chapter about"><p>${P.text}</p><p class="score"><b>${S.won} of ${S.of}</b> won <b>${S.stars} of ${S.ofStars}</b> objectives</p></li>${list.map((i) => {
+    const L = levelAt(i), t = trackById(L.track, L.flip, L.air), locked = i > save.level, done = i < save.level, chapter = NIGHTS[L.night], first = i % PHASE_SIZE ? chapter !== NIGHTS[levelAt(i - 1).night] : chapter;
+    return `${first ? `<li class="chapter"><h2>${chapter || P.name}</h2></li>` : ''}<li><button class="stop ${done ? 'done' : ''} ${i === save.level ? 'next' : ''}" data-act="level" data-i="${i}" ${locked ? 'disabled' : ''}>
       ${trackCard(t)}
       <span class="clock">${L.clock}</span>
       <span class="info"><b>${L.title}</b><span>${L.police ? '<i class="blue"></i>' : ''}${t.name}</span><span class="need">${locked ? `Clear race ${i} to unlock` : describeNeed(L.need, L.police)}</span>${locked ? '' : pips(bits(save.goals[`s${i}`] || 0))}</span>
       <span class="tag">${locked ? ICON.lock : done ? ICON.tick : money(L.reward)}</span>
     </button></li>`;
-  }).join('')}</ol></section>`;
+  }).join('')}</ol></section>`; };
+
+const AIRS = { rain: 'Wet road, longer braking', storm: 'Storm. Little grip and less to see', mist: 'Thick mist', dust: 'Blowing dust', dusk: 'Getting dark', night: 'After dark' };
 
 // Who's in this race's opening scene, and what winning takes
 export const brief = ({ level }) => {
-  const L = LEVELS[level], t = trackById(L.track, L.flip), cast = Object.keys(before[level].cast).filter((w) => w !== 'you').map((w) => PEOPLE[w]);
+  const L = levelAt(level), t = trackById(L.track, L.flip, L.air), cast = L.say ? [] : Object.keys(before[level].cast).filter((w) => w !== 'you').map((w) => PEOPLE[w]), who = L.say && PEOPLE[L.say[0]];
   return `<section class="page ahead">${head(L.title)}
     <div class="card">${trackCard(t)}<span class="clock">${L.clock}</span></div>
-    <div class="plan"><p class="where">${NIGHTS[L.night]}<b>${t.name}</b></p><p class="goal">${describeNeed(L.need, L.police)}</p>
-      ${goalList(STORY_GOALS[level], save.goals[`s${level}`])}
-      <ul class="faces">${[PEOPLE[save.hero || HEROES[0]], ...cast].map((p) => `<li>${portrait(p, 96)}<b>${p.name}</b></li>`).join('')}</ul>
+    <div class="plan"><p class="where">${NIGHTS[L.night] || `Phase ${L.phase + 1}, level ${level + 1}`}<b>${t.name}</b></p><p class="goal">${describeNeed(L.need, L.police)}</p>${AIRS[L.air] || L.police?.blocks ? `<p class="hint">${[AIRS[L.air], L.police?.blocks && 'Expect roadblocks. Watch for a way round'].filter(Boolean).join('. ')}.</p>` : ''}
+      ${goalList(goalsAt(level), save.goals[`s${level}`])}
+      ${who ? `<div class="quote">${portrait(who, 52)}<p><b>${who.name}.</b> ${L.say[1]}</p></div>` : `<ul class="faces">${[PEOPLE[save.hero || HEROES[0]], ...cast].map((p) => `<li>${portrait(p, 96)}<b>${p.name}</b></li>`).join('')}</ul>`}
       <button class="btn main" data-act="start-story">${L.need.place ? 'Start race' : 'Start driving'}</button></div>
   </section>`;
 };
@@ -104,6 +110,7 @@ export const quick = () => {
       <button class="pick" data-act="go" data-to="pick"><i class="chip" style="background:${c.color}"></i><span class="info"><small>Car</small><b>${c.name}</b><span>${own ? 'Change car' : 'On loan, so no prize money'}</span></span></button>
       <div class="row"><label>Rivals</label>${seg('difficulty', Object.entries(DIFFICULTY).map(([k, d]) => [k, d.name]), q.difficulty)}</div>
       <div class="row"><label>Police</label>${seg('police', [[false, 'Off'], [true, 'On']], q.police)}</div>
+      <div class="row"><label>Traffic</label>${seg('traffic', [['none', 'None'], ['light', 'Light'], ['steady', 'Busy'], ['rush', 'Rush hour']], q.traffic)}</div>
       <div class="row"><label>Laps</label>${seg('laps', [1, 2, 3, 5].map((n) => [n, n]), q.laps)}</div>
       <button class="btn main wide" data-act="start-quick">Start race</button>
     </div></section>`;
@@ -120,6 +127,7 @@ export const garage = ({ view, picking }) => {
   if (picking) action = `<button class="btn main" data-act="pick-car">${own ? 'Race this car' : 'Borrow this car'}</button>`;
   else if (own) action = `<button class="btn main" data-act="select-car" ${sel ? 'disabled' : ''}>${sel ? 'Selected' : 'Select car'}</button>`;
   else if (c.stars) action = `<button class="btn main" data-act="go" data-to="career">${ICON.star}See your stars</button><p class="hint">A prize car. Win ${c.stars - starsOf(save)} more badge stars and it’s yours.</p>`;
+  else if (c.phase) action = `<button class="btn main" data-act="go" data-to="story">Go to the story</button><p class="hint">Finish phase ${c.phase}, ${phaseAt(c.phase - 1).name}, and it’s yours.</p>`;
   else if (save.money >= c.price) action = `<button class="btn main" data-act="buy">Unlock for ${money(c.price)}</button>`;
   else action = `<button class="btn main" data-act="deny" aria-disabled="true">${money(c.price)}</button><p class="hint">Win ${(c.price - save.money).toLocaleString('en')} more to unlock.</p>`;
   return `<section class="page garage">${head(picking ? 'Choose a car' : 'Garage')}
@@ -158,7 +166,7 @@ export const pause = (lesson, note) => `<section class="over"><div class="sheet"
 export const rotate = () => `<section class="over rotate"><div>${ICON.phone}<h1>Turn your phone sideways</h1><p>Racing needs the wide view.</p><button class="btn quiet" data-act="upright">Play upright anyway</button></div></section>`;
 
 const NTH = ['', '1st', '2nd', '3rd', '4th', '5th', '6th'];
-export const results = ({ r, pay, gain, challenge, level, note, quote, finale }) => {
+export const results = ({ r, pay, gain, challenge, level, note, quote, finale, phase }) => {
   const st = level != null, job = !!challenge, person = quote && PEOPLE[quote[0]];
   return `<section class="results ${r.won ? 'won' : 'lost'}">
     <div class="verdict"><h1>${r.busted ? 'Busted' : r.solo || (job && !r.chase) ? (r.won ? 'Done' : 'Not yet') : r.chase ? (r.won ? 'Away' : 'Not yet') : NTH[r.place]}</h1><p class="sum">${st ? (r.won ? (finale ? 'The road is yours.' : r.chase ? 'They lost you.' : 'You’re through to the next race.') : r.busted ? 'The police boxed you in. Keep your speed up.' : 'Not enough to move on.') : job ? (r.won ? 'Challenge won.' : r.busted ? 'The police boxed you in.' : 'So close. Go again.') : r.busted ? 'No prize money tonight.' : r.place === 1 ? 'Clean win.' : 'Across the line.'}</p>
@@ -170,15 +178,24 @@ export const results = ({ r, pay, gain, challenge, level, note, quote, finale })
     <div class="board">${gain?.goals.length ? `<ul class="extras">${gain.goals.map((g) => `<li class="${g.done ? 'ok' : 'no'}"><i>${g.done ? ICON.tick : ICON.cross}</i><span>${saying(g)}</span><b>${g.done ? `+${g.paid}` : ''}</b></li>`).join('')}</ul>` : ''}<table><tbody>${r.rows.map((x, i) => `<tr class="${x.isPlayer ? 'me' : ''}"><td>${i + 1}</td><td><i class="chip" style="background:${x.paint}"></i>${x.name}</td><td class="c-car">${x.car}</td><td>${formatTime(x.time)}</td></tr>`).join('')}</tbody></table>
       <p class="laps">Best lap ${formatTime(r.bestLap)}${r.smashed ? `<span>Smashed ${r.smashed.toLocaleString('en')}${r.smashPay ? `, +${r.smashPay} credits` : ''}</span>` : ''}${r.coins ? `<span>${r.coins} coins, +${r.coinPay} credits</span>` : ''}<span>Drift ${r.driftScore.toLocaleString('en')}</span></p>
       <div class="acts">
-        ${st && r.won ? `<button class="btn main" data-act="${finale ? 'ending' : 'next-level'}">${finale ? 'See the ending' : 'Next race'}</button><button class="btn" data-act="restart">Race again</button>` : `<button class="btn main" data-act="restart">${st || (job && !r.won) ? 'Try again' : 'Race again'}</button>`}
+        ${st && r.won ? `<button class="btn main" data-act="${finale ? 'ending' : phase != null ? 'phase-end' : 'next-level'}" data-n="${phase ?? ''}">${finale ? 'See the ending' : phase != null ? `Phase ${phase + 1} complete` : 'Next race'}</button><button class="btn" data-act="restart">Race again</button>` : `<button class="btn main" data-act="restart">${st || (job && !r.won) ? 'Try again' : 'Race again'}</button>`}
         <button class="btn" data-act="go" data-to="${st ? 'garage' : job ? 'challenges' : 'quick'}">${st ? 'Garage' : job ? 'Challenges' : 'Change setup'}</button>
         <button class="btn" data-act="go" data-to="menu">Menu</button>
       </div></div></section>`;
 };
 
 export const ending = () => `<section class="brief ending"><div class="scene">06:21<span>Sunrise Causeway</span></div>
-  <div class="talk us">${portrait(PEOPLE[save.hero || HEROES[0]], 120)}<div class="words"><h2>You<small>Everyone knows the name</small></h2><p>Three nights, twelve races, and one very long breakfast. Rourke’s parked up by the lighthouse with coffee and no siren. The road is open.</p></div></div>
-  <footer><p class="goal">Story complete. Every race stays open to run again.</p><button class="btn main" data-act="go" data-to="menu">Back to menu</button></footer></section>`;
+  <div class="talk us">${portrait(PEOPLE[save.hero || HEROES[0]], 120)}<div class="words"><h2>You<small>Everyone knows the name</small></h2><p>Three nights, twelve races, and one very long breakfast. Rourke’s parked up by the lighthouse with coffee and no siren. Marlo’s phone won’t stop. Somebody has started a league.</p></div></div>
+  <footer><p class="goal">The first story is done. The road isn’t.</p><button class="btn main" data-act="go" data-to="story">Keep driving</button><button class="btn" data-act="go" data-to="menu">Menu</button></footer></section>`;
+
+// The end of ten levels: what you did, what you get, and who is next
+export const phaseEnd = ({ phase }) => { const P = phaseAt(phase), N = phaseAt(phase + 1), S = phaseScore(save, phase), car = P.prize.car && carById(P.prize.car), who = PEOPLE[N.rival], first = levelAt((phase + 1) * PHASE_SIZE), feats = [
+    ['Every race won', true], ['Half the objectives', S.stars * 2 >= S.ofStars], ['Every objective', S.stars === S.ofStars], ['Two badge stars for every phase', starsOf(save) >= 2 * (phase + 1)]];
+  return `<section class="page phase-end" style="--tint:${P.tint}"><div class="done"><p class="where">Phase ${phase + 1} complete</p><h1>${P.name}</h1><p class="score"><b>${S.stars} of ${S.ofStars}</b> objectives done</p>
+      <ul class="extras">${feats.map(([t, ok]) => `<li class="${ok ? 'ok' : ''}"><i>${ok ? ICON.tick : ''}</i><span>${t}</span></li>`).join('')}</ul>
+      <p class="pay">${money(P.prize.money)}<span>and ${P.prize.xp.toLocaleString('en')} XP</span></p>${car ? `<p class="news">${ICON.star}<span><b>${car.name}</b> is waiting in your garage</span></p>` : ''}${rankBar()}</div>
+    <div class="ahead-of-you" style="--tint:${N.tint}">${trackCard(trackById(first.track, first.flip, first.air))}<div><p class="where">Next, phase ${phase + 2}</p><h2>${N.name}</h2><p>${N.tease || N.text}</p><div class="quote">${portrait(who, 64)}<p><b>${who.name}.</b> ${who.role}</p></div>
+      <div class="acts"><button class="btn main" data-act="level" data-i="${save.level}">Start phase ${phase + 2}</button><button class="btn" data-act="go" data-to="garage">Garage</button><button class="btn" data-act="go" data-to="menu">Menu</button></div></div></div></section>`; };
 
 const GRAPHICS = {
   auto: 'Picks a level for this device, then sharpens or softens the picture to keep it smooth.',
@@ -196,7 +213,7 @@ export const settings = ({ confirm, note }) => {
     ${slide('steer', 'Steering strength', 0.6, 1.4)}
     <div class="row"><label>Graphics</label>${seg('quality', [['auto', 'Auto'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['ultra', 'Ultra']], s.quality)}</div>
     <p class="hint level">${GRAPHICS[s.quality]}</p>
-    <div class="row"><label>Camera</label>${seg('camera', [['chase', 'Chase'], ['close', 'Close'], ['bonnet', 'Bonnet']], s.camera)}</div>
+    <div class="row"><label>Camera</label>${seg('camera', [['chase', 'Chase'], ['close', 'Close'], ['cockpit', 'Cockpit'], ['bonnet', 'Bonnet']], s.camera)}</div>
     <div class="row"><label>Speed in</label>${seg('units', [['kmh', 'km/h'], ['mph', 'mph']], s.units)}</div>
     <div class="row"><label>Automatic gas on touch</label>${seg('autoGas', [[false, 'Off'], [true, 'On']], s.autoGas)}</div>
     <div class="row"><label>Camera shake</label>${seg('shake', [[false, 'Off'], [true, 'On']], s.shake)}</div>

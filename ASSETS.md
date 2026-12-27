@@ -12,6 +12,7 @@ If a file is missing or broken the game still runs: it uses a plain stand-in and
 public/assets/
   models/vehicles/       pip  brute  wren  yokai  apogee            (.glb)
   models/environment/    trees, rocks, lamps, containers, boats ... (.glb)
+  models/traffic/        sedan  hatch  suv  pickup  van  truck  dumper  bus (.glb)
   models/people/         the crowd (people.*) and the story's cast (.bin and .webp), LICENSE.txt
   images/people/         portraits for the story                    (.webp)
   models/buildings/      warehouse  villa-a  villa-b  roadhouse     (.glb)
@@ -41,6 +42,9 @@ Export your model from Blender (or any 3D tool) as **glTF binary (.glb)**, name 
 | `body` | The whole car without wheels | Yes |
 | `wheel` | One right-hand wheel, centred on its own axle, outside face toward +X. The game copies it four times | For turning wheels |
 | `brake` | Disc and caliper, centred like the wheel. Does not spin | No |
+| `inside` | The cabin you see from your own car: dash, seats, doors | No |
+| `steer` | The steering wheel, centred on its own axle. It turns, and the driver's hands follow it | No |
+| `seats` | A simple cabin for everybody else's car | No |
 | `body_lod1`, `wheel_lod1` | Simple versions for far away | No, but faster |
 
 - Name the materials like this, and the game makes them work:

@@ -8,7 +8,7 @@
     "phone": "vite --host --bypass-lock",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node tests/sim.mjs && node tests/drift.mjs && node tests/holdgas.mjs && node tests/easy.mjs && node tests/lesson.mjs && node tests/audio.mjs && node tests/offline.mjs && node tests/forks.mjs && node tests/chase.mjs && node tests/smash.mjs && node tests/pickups.mjs && node tests/steering.mjs && node tests/updates.mjs && node tests/progress.mjs"
+    "test": "node tests/sim.mjs && node tests/drift.mjs && node tests/holdgas.mjs && node tests/easy.mjs && node tests/lesson.mjs && node tests/audio.mjs && node tests/offline.mjs && node tests/forks.mjs && node tests/chase.mjs && node tests/smash.mjs && node tests/pickups.mjs && node tests/steering.mjs && node tests/traffic.mjs && node tests/roadblock.mjs && node tests/phases.mjs 13-22 && node tests/updates.mjs && node tests/progress.mjs"
   },
   "dependencies": {
     "@fontsource-variable/anybody": "^6.0.0",

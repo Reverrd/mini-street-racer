@@ -3,6 +3,10 @@
 // curv > 0 bends right.
 export const ROAD_HALF = 8;
 export const WALL = 10.6;
+// What a branch can be made of. rough: 0 = as good as the main road, 1 = barely a track. half: half its width in metres.
+export const GROUND = {
+  road: { rough: 0, half: 8 }, alley: { rough: 0, half: 4.6 }, works: { rough: 0.55, half: 5.4 }, gravel: { rough: 0.6, half: 5.6 }, dirt: { rough: 0.85, half: 5.2 }, forest: { rough: 0.9, half: 5 }, sand: { rough: 1, half: 6 },
+};
 export const ISLAND = WALL + 0.7; // half the distance between two roads once a wall fits on both
 const STEP = 4;
 const soft = (t) => t * t * t * (t * (t * 6 - 15) + 10);
@@ -80,18 +84,26 @@ export class Track {
 
   // A second road that leaves the main one, runs beside it and joins again. It shares the main road's
   // distances: at distance s its centre sits `off(s)` metres to the side. Laps and places just work.
-  fork({ at, len, side, wide = 30, ease = 130 }, k) {
-    const n = this.n, a = Math.round((at * this.length) / this.step), count = Math.round(len / this.step), f = { k, side, wide, i0: a, s0: a * this.step, s1: (a + count) * this.step, pts: [], blocked: null, gap: 1, smashed: false, ver: 0 };
+  fork({ at, len, side, wide = 30, ease = 130, kind = 'road', name = null, rise = 0 }, k) {
+    const G = GROUND[kind];
+    const n = this.n, a = Math.round((at * this.length) / this.step), count = Math.round(len / this.step), f = { k, side, wide, i0: a, s0: a * this.step, s1: (a + count) * this.step, pts: [], blocked: null, gap: 1, smashed: false, ver: 0, kind, name, rough: G.rough, half: G.half, rise };
     f.off = (s) => { const d = Math.min(s - f.s0, f.s1 - s); return d <= 0 ? 0 : wide * soft(Math.min(1, d / ease)); };
     f.mid = (f.s0 + f.s1) / 2;
-    const P = f.pts; for (let i = 0; i <= count; i++) { const m = this.samples[(a + i) % n], o = f.off((a + i) * this.step) * side; P.push({ off: o, x: m.x - m.tz * o, z: m.z + m.tx * o, y: m.y }); }
+    // A narrow branch still starts as wide as the main road, so `inset` (metres narrower on each side) grows as it pulls away
+    f.inset = (o) => (ROAD_HALF - f.half) * Math.min(1, o / 14);
+    f.edge = (o) => (o + f.inset(o)) / 2; // metres from the main road's centre to the line between the two
+    f.lift = (s) => { const d = Math.min(s - f.s0, f.s1 - s), a = ease * 0.45, b = Math.max(a + 40, len / 2); return d <= a ? 0 : rise * soft(Math.min(1, (d - a) / (b - a))); };
+    const P = f.pts; for (let i = 0; i <= count; i++) { const m = this.samples[(a + i) % n], o = f.off((a + i) * this.step) * side; P.push({ off: o, x: m.x - m.tz * o, z: m.z + m.tx * o, y: m.y + f.lift((a + i) * this.step) }); }
     P.forEach((p, i) => { const u = P[Math.max(0, i - 1)], v = P[Math.min(count, i + 1)], d = Math.hypot(v.x - u.x, v.z - u.z); p.tx = (v.x - u.x) / d; p.tz = (v.z - u.z) / d; p.h = Math.atan2(p.tx, p.tz); p.grade = (v.y - u.y) / d; p.len = d / ((Math.min(count, i + 1) - Math.max(0, i - 1)) * this.step); });
     P.forEach((p, i) => { let c = 0, w = 0; for (let j = -1; j <= 1; j++) { const u = P[i + j - 1], v = P[i + j + 1]; if (u && v) { c -= wrapAngle(v.h - u.h) / (Math.hypot(P[i + j].x - u.x, P[i + j].z - u.z) + Math.hypot(v.x - P[i + j].x, v.z - P[i + j].z)); w++; } } p.curv = w ? c / w : 0; });
-    P[0].curv = this.samples[a % n].curv; P[count].curv = this.samples[(a + count) % n].curv;
+    f.shorter = P.reduce((q, p) => q + p.len, 0) < P.length - 1; P[0].curv = this.samples[a % n].curv; P[count].curv = this.samples[(a + count) % n].curv;
     return f;
   }
 
   forkAt(s) { for (const f of this.forks) if (s > f.s0 && s < f.s1) return f; return null; }
+
+  // Centre of the road at s for somebody on that arm, metres right of the main road's centre
+  mid(s, side) { if (!side) return 0; const f = this.forkAt(this.wrap(s)); return f ? f.off(this.wrap(s)) * f.side : 0; }
 
   // Like at(), but along the side road when `side` is true and there is one here.
   route(s, side, out = {}) {
@@ -105,8 +117,8 @@ export class Track {
   // The roads share one wide opening until there is room for an island between them.
   lanes(s, lat) {
     const f = this.forkAt(s); if (!f) return { f: null, side: false, mid: 0, lo: -WALL, hi: WALL, open: false };
-    const o = f.off(s), m = lat * f.side, side = m > o / 2, split = o / 2 > ISLAND, lo = split && side ? o - WALL : -WALL, hi = split && !side ? WALL : o + WALL;
-    return { f, side, mid: side ? o * f.side : 0, lo: f.side > 0 ? lo : -hi, hi: f.side > 0 ? hi : -lo, open: !split && m > 0 && m < o + ROAD_HALF, split };
+    const o = f.off(s), n = f.inset(o), e = f.edge(o), w = WALL - n, m = lat * f.side, side = m > e, split = e > ISLAND, lo = split && side ? o - w : -WALL, hi = split && !side ? WALL : o + w;
+    return { f, side, mid: side ? o * f.side : 0, lo: f.side > 0 ? lo : -hi, hi: f.side > 0 ? hi : -lo, open: !split && m > 0 && m < o + ROAD_HALF - n, split, half: side ? ROAD_HALF - n : ROAD_HALF, rough: side && f.rough ? f.rough * Math.min(1, Math.max(0, m - ROAD_HALF) / 5) : 0 };
   }
 
   wrap(s) { return ((s % this.length) + this.length) % this.length; }
@@ -142,12 +154,15 @@ export class Track {
     return { i: bi, s, lat: (x - c.x) * -c.tz + (z - c.z) * c.tx };
   }
 
+  // How loose the ground is at s for somebody on that arm, 0 to 1
+  rough(s, side) { const f = side && this.forkAt(this.wrap(s)); return f && f.rough ? f.rough * Math.min(1, f.off(this.wrap(s)) / 14) : 0; }
+
   // Highest speed that still makes every corner in the next stretch.
   cornerSpeed(s, grip, brake, reach = 110, take = null) {
     let v = 200;
     for (let d = 0; d < reach; d += 6) {
       const q = this.wrap(s + d), f = take && this.forkAt(q), k = Math.abs(f && take[f.k] ? f.pts[Math.floor((q - f.s0) / this.step)].curv : this.samples[Math.floor(q / this.step) % this.n].curv);
-      if (k > 0.002) v = Math.min(v, Math.sqrt(grip / k + 2 * brake * 0.6 * d));
+      if (k > 0.002) v = Math.min(v, Math.sqrt((grip * (f && take[f.k] && f.rough ? 1 - 0.3 * f.rough : 1)) / k + 2 * brake * 0.6 * d));
     }
     return v;
   }

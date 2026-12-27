@@ -6,7 +6,7 @@ const SEED = +(process.argv[2] || 7); // which roadblocks appear
 let bad = 0;
 function drive(opts, beginner) {
   const r = new Race({ seed: SEED, playerCar: 'pip', need: { place: 1 }, ...opts }), late = Array(beginner ? 14 : 8).fill(0);
-  let key = 0;
+  let key = 0; r.player.plain = true;
   while (r.state !== 'finished' && r.time < 300) {
     const a = autopilot(r.player, r.track, beginner ? 0.75 : 0.88);
     key = beginner ? (Math.abs(a.steer) > (key ? 0.12 : 0.3) ? Math.sign(a.steer) : 0) : a.steer;

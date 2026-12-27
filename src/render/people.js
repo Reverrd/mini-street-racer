@@ -16,7 +16,7 @@ export class People {
   constructor(world, ramps, files, police) {
     const q = world.q, T = world.track, r = rng(T.n * 31 + 5); this.world = world; this.track = T; this.max = q.people; this.spots = []; this.runners = [];
     const put = (s, side, off) => {
-      if (!world.room(s, side, off + 0.6, null)) return; const c = T.at(s), x = c.x - c.tz * off * side, z = c.z + c.tx * off * side; if (world.roadInfo(x, z).d < off - 1.5) return;
+      if (!world.room(s, side, off + 0.6, null) || !world.clear(s, off, true)) return; const c = T.at(s), x = c.x - c.tz * off * side, z = c.z + c.tx * off * side; if (world.roadInfo(x, z).d < off - 1.5) return;
       this.spots.push({ x, y: world.kind === 'city' ? c.y + 0.12 : world.groundY(x, z), z, ry: c.h + (side > 0 ? Math.PI / 2 : -Math.PI / 2) + (r() - 0.5) * 0.9, ...this.look(r, police), act: ['cheer', 'clap', 'wave', 'idle'][Math.floor(r() * 4)] });
     };
     const group = (s, side, len, n) => { for (let i = 0; i < n; i++) put(s + r() * len, side, WALL + 1.9 + r() * 1.7); };

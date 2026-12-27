@@ -45,7 +45,7 @@ function helmet() {
 export class CutScene {
   constructor(view, script, cast, { say, siren, calm, feel }) {
     const { race, world, scene } = view, T = race.track; this.view = view; this.script = script; this.say = say; this.siren = siren; this.calm = calm; this.feel = feel || (() => {}); this.done = false; this.i = -1; this.t = 0; this.now = null; this.phone = false;
-    view.props(false); this.s0 = stage(T, race.ramps, script.at ?? Math.max(60, Math.min(T.length - 60, race.player.s))); this.T = T; this.base = T.at(this.s0).h;
+    view.props(false); view.driver?.show(!script.cast.you); this.s0 = stage(T, race.ramps, script.at ?? Math.max(60, Math.min(T.length - 60, race.player.s))); this.T = T; this.base = T.at(this.s0).h;
     this.key = { uKeyDir: { value: new THREE.Vector3(0.4, 0.5, 0.6) }, uKeyCol: { value: new THREE.Color('#ffe2c2').multiplyScalar(this.keyPower = (view.look.head >= 2 ? 1.15 : 0.65) / Math.max(0.5, view.look.exposure)) } };
     // Cars, looked up by who drives them; the rest wait out of sight
     this.cars = {}; const cops = race.cars.filter((c) => c.cop); this.all = race.cars.map((c, i) => ({ c, m: view.models[i], on: false }));
@@ -139,5 +139,5 @@ export class CutScene {
   }
 
   // Put the road back the way the race left it
-  dispose() { this.view.props(true); this.group.traverse((o) => { if (o.isMesh && !o.isSkinnedMesh) { o.geometry.dispose(); [].concat(o.material).forEach((m) => m.dispose()); } }); for (const a of new Set(Object.values(this.cast))) a?.dispose(); this.group.removeFromParent(); const v = this.view; v.camera.near = 0.2; v.camera.fov = 56; v.camera.updateProjectionMatrix(); v.cut = true; v.camH = null; v.distS = null; for (const m of v.models) m.lampS = null; this.say(null); this.siren(0); }
+  dispose() { this.view.props(true); this.view.driver?.show(true); this.group.traverse((o) => { if (o.isMesh && !o.isSkinnedMesh) { o.geometry.dispose(); [].concat(o.material).forEach((m) => m.dispose()); } }); for (const a of new Set(Object.values(this.cast))) a?.dispose(); this.group.removeFromParent(); const v = this.view; v.camera.near = 0.2; v.camera.fov = 56; v.camera.updateProjectionMatrix(); v.cut = true; v.camH = null; v.distS = null; for (const m of v.models) m.lampS = null; this.say(null); this.siren(0); }
 }

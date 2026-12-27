@@ -27,7 +27,7 @@ const split = (g, roof) => { // separate walls from flat tops so roofs do not ge
 
 export function buildCity(world, A, q) {
   const T = world.track, r = world.rand, lots = [], walls = {}, roofs = {}, shops = {}, kit = [], signs = [], CH = 170;
-  const free = (x, z, rad) => { if (world.roadInfo(x, z).d < rad * 0.72 + WALL + 3.2) return false; return lots.every((l) => (l.x - x) ** 2 + (l.z - z) ** 2 > ((l.r + rad) * 0.74) ** 2); };
+  const free = (x, z, rad, slack = 0) => { if (world.roadInfo(x, z).d < rad * 0.72 + WALL + 3.2 - slack) return false; return lots.every((l) => (l.x - x) ** 2 + (l.z - z) ** 2 > ((l.r + rad) * 0.74) ** 2); };
   const put = (bag, key, x, z, g) => { const k = `${key}|${Math.round(x / CH)}|${Math.round(z / CH)}`; (bag[k] ||= []).push(g); };
   const kinds = ['glass', 'concrete', 'brick', 'render'].filter((k) => A.facade[k]);
   const place = (x, z, ry, w, d, floors, kind, front) => {
@@ -48,8 +48,8 @@ export function buildCity(world, A, q) {
   };
   // A continuous street front on both sides, then taller blocks behind it
   for (const [f, side, from, to] of [[null, -1, 6, T.length], [null, 1, 6, T.length], ...T.forks.map((f) => [f, f.side, f.s0 + 10, f.s1 - 10])]) for (let s = from; s < to;) {
-    const w = 12 + Math.floor(r() * 5) * 3, d = 12 + Math.floor(r() * 2) * 3, c = T.route(s + w / 2, !!f), off = WALL + 6.2 + d / 2 + (r() < 0.2 ? 3 : 0), x = c.x - c.tz * off * side, z = c.z + c.tx * off * side;
-    if (free(x, z, Math.hypot(w, d) / 2)) place(x, z, c.h + (side > 0 ? Math.PI / 2 : -Math.PI / 2), w, d, 3 + Math.floor(r() ** 1.8 * 13), kinds[Math.floor(r() * kinds.length)], true);
+    const w = 12 + Math.floor(r() * 5) * 3, d = 12 + Math.floor(r() * 2) * 3, c = T.route(s + w / 2, !!f), slack = f ? 8 - f.half : 0, off = WALL + 6.2 - slack * 1.6 + d / 2 + (r() < 0.2 ? 3 : 0), x = c.x - c.tz * off * side, z = c.z + c.tx * off * side;
+    if (free(x, z, Math.hypot(w, d) / 2, slack * 1.8)) place(x, z, c.h + (side > 0 ? Math.PI / 2 : -Math.PI / 2), w, d, 3 + Math.floor(r() ** 1.8 * 13), kinds[Math.floor(r() * kinds.length)], true);
     s += w + (r() < 0.16 ? 9 : 0.6);
   }
   const wide = Math.round(150 * q.crowd);

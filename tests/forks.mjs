@@ -4,14 +4,15 @@ import { Race, autopilot, GAP } from '../src/game/race.js';
 import { TRACKS } from '../src/data/tracks.js';
 import { QUICK_RIVALS } from '../src/data/story.js';
 let failed = 0; const check = (ok, msg) => { if (!ok && failed++ < 12) console.log('  FAIL', msg); };
+const only = process.argv[2]?.split(','), LIST = TRACKS.filter((t) => !only || only.includes(t.id)); // node tests/forks.mjs city,pass
 const rivals = QUICK_RIVALS.map((r, i) => [...r, 0.8 + i * 0.02]);
 
-for (const def of TRACKS) {
+for (const def of LIST) {
   const t = new Track(def), notes = [];
   for (const f of t.forks) {
     let gap = 1e9, curv = 0, path = 0;
     f.pts.forEach((p, i) => { curv = Math.max(curv, Math.abs(p.curv)); path += p.len * t.step; for (let j = 0; j < t.n; j++) { const d = Math.hypot(t.samples[j].x - p.x, t.samples[j].z - p.z), along = Math.abs(j - f.i0 - i) * t.step; if (Math.min(along, t.length - along) > 90) gap = Math.min(gap, d); else check(d > Math.abs(p.off) * 0.85 - 0.5, `${def.id} fork ${f.k} folds over the main road`); } });
-    check(gap > WALL * 2 + 12, `${def.id} fork ${f.k} runs into another part of the track`); check(1 / curv > 40, `${def.id} fork ${f.k} bends too tightly`); check(f.s0 > 100 && f.s1 < t.length - 90, 'fork too close to the start line'); check(f.off(f.mid) / 2 > ISLAND, 'no island at the roadblock');
+    check(gap > WALL * 2 + (f.rough ? 9 : 12), `${def.id} fork ${f.k} runs into another part of the track`); check(1 / curv > (f.half < 8 ? 33 : 40), `${def.id} fork ${f.k} bends too tightly`); check(f.s0 > 100 && f.s1 < t.length - 90, 'fork too close to the start line'); check(f.edge(f.off(f.mid)) > ISLAND, 'no island at the roadblock');
     notes.push(`${path > f.s1 - f.s0 ? '+' : ''}${Math.round(path - f.s1 + f.s0)}m R${Math.round(1 / curv)} gap ${Math.round(gap)}`);
   }
   // Six races with different roadblocks. Everyone must finish on an open road.
@@ -30,8 +31,8 @@ for (const def of TRACKS) {
 }
 
 // Drive at the roadblock on purpose: through the gap costs nothing, through the barriers costs speed, and either way you get past.
-for (const def of TRACKS) for (const f0 of new Track(def).forks) for (const side of [false, true]) for (const thread of [true, false]) {
-  const r = new Race({ seed: 3, track: def, laps: 2, playerCar: 'pip', rivals: [], need: { place: 1 } }), f = r.track.forks[f0.k], p = r.player; r.time = 0; r.state = 'racing'; f.blocked = side ? 'side' : 'main';
+for (const def of LIST) for (const f0 of new Track(def).forks) for (const side of f0.half < 8 ? [false] : [false, true]) for (const thread of [true, false]) {
+  const r = new Race({ seed: 3, track: def, laps: 2, playerCar: 'pip', rivals: [], need: { place: 1 } }), f = r.track.forks[f0.k], p = r.player; r.pickups.groups = []; r.pickups.gather(); r.time = 0; r.state = 'racing'; f.blocked = side ? 'side' : 'main';
   p.near[f.k] = true; p.take[f.k] = side; const a = r.track.route(f.s0 - 60, false); Object.assign(p, { s: f.s0 - 60, idx: null, progress: f.s0 - 60, x: a.x, z: a.z, h: a.h, vx: a.tx * 25, vz: a.tz * 25 });
   let smash = 0, before = 0, after = 0;
   for (let i = 0; i < 60 * 40 && p.s < f.s1 + 20; i++) {

@@ -1,5 +1,7 @@
 // Turns one finished race into progress that is kept: credits, driver level, badges and prize cars. Changes `save`, draws nothing.
-import { BADGES, STAR, STORY_GOALS, rankOf } from '../data/goals.js';
+import { BADGES, STAR, rankOf } from '../data/goals.js';
+import { PHASE_SIZE, phaseOf, phaseAt } from '../data/phases.js';
+import { goalsAt } from '../data/story.js';
 import { CARS } from '../data/cars.js';
 
 export const starsOf = (save) => Object.values(save.badges).reduce((a, n) => a + n, 0);
@@ -27,4 +29,13 @@ export function settle(save, race, setup, won) {
   const B = bank(save, race, won, true), news = B.news; save.xp += xp; save.money += cash; cash += B.cash; xp += B.xp; const now = rankOf(save.xp); if (now.level > before) news.push({ type: 'level', name: now.name, level: now.level });
   return { cash, xp, goals, news, rank: now };
 }
-export const storyStars = (save, i) => STORY_GOALS[i].reduce((a, _, k) => a + ((save.goals[`s${i}`] >> k) & 1), 0);
+export const storyStars = (save, i) => goalsAt(i).reduce((a, _, k) => a + ((save.goals[`s${i}`] >> k) & 1), 0);
+
+// The prize for every phase finished and not yet paid. Saves from before there were phases are paid the next time they win.
+export function settlePhases(save) {
+  const out = []; for (; save.phases < phaseOf(save.level); save.phases++) {
+    const n = save.phases, P = phaseAt(n).prize; save.money += P.money; save.xp += P.xp; const car = CARS.find((c) => c.id === P.car); if (car && !save.cars.includes(car.id)) save.cars.push(car.id); out.push(n);
+  } return out;
+}
+// How a phase went: races won and objectives done, out of how many
+export function phaseScore(save, n) { let won = 0, stars = 0; for (let i = n * PHASE_SIZE; i < (n + 1) * PHASE_SIZE; i++) { won += i < save.level; stars += storyStars(save, i); } return { won, of: PHASE_SIZE, stars, ofStars: PHASE_SIZE * 3 }; }

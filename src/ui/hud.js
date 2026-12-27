@@ -1,6 +1,6 @@
 // In-race overlay. Only touches the DOM when a value actually changes.
 import { formatTime } from '../game/race.js';
-import { trackMap, ICON, TURN } from './art.js';
+import { trackMap, ICON } from './art.js';
 import { POWERS } from '../data/powers.js';
 import { WORDS } from '../data/goals.js';
 import { GATES } from '../game/run.js';
@@ -27,7 +27,6 @@ export class Hud {
       <div class="h-powers"></div>
       <div class="h-dmg" role="img" aria-label="Car damage">${CAR}<b data-k="dmg"></b></div>
       <ul class="h-goals" aria-label="Objectives"></ul>
-      <div class="h-nav"><i></i><span><b data-k="turn"></b><em data-k="dist"></em></span></div>
       <div class="h-toast" aria-live="polite"><small></small><b></b><span></span></div>
       <div class="h-time"><b data-k="time"></b><span data-k="goal"></span></div>
       <div class="h-side"><button class="h-pause" data-key="Esc" data-act="pause" aria-label="Pause">${ICON.pause}</button>
@@ -65,7 +64,7 @@ export class Hud {
     this.boostBtn = root.querySelector('.pedal.boost');
     input.bindPad(root.querySelector('.pad'));
     root.querySelectorAll('.pedal[data-p]').forEach((b) => input.bindPedal(b, b.dataset.p)); input.bindTap(root.querySelector('.pedal.fire'), 'fire'); input.bindTap(root.querySelector('.h-pulse'), 'swap');
-    const $ = (s) => root.querySelector(s); this.goals = $('.h-goals'); this.nav = $('.h-nav'); this.turn = $('.h-nav > i'); this.card = $('.h-toast'); this.pulse = $('.h-pulse'); this.cells = [...root.querySelectorAll('.h-pulse u')]; this.fireBtn = $('.pedal.fire'); this.ticks = [...root.querySelectorAll('.h-gates i')]; this.zones = [...root.querySelectorAll('.h-car path')]; this.dmg = $('.h-dmg'); this.powers = $('.h-powers'); this.purse = $('.h-coins'); this.queue = [];
+    const $ = (s) => root.querySelector(s); this.goals = $('.h-goals'); this.card = $('.h-toast'); this.pulse = $('.h-pulse'); this.cells = [...root.querySelectorAll('.h-pulse u')]; this.fireBtn = $('.pedal.fire'); this.ticks = [...root.querySelectorAll('.h-gates i')]; this.zones = [...root.querySelectorAll('.h-car path')]; this.dmg = $('.h-dmg'); this.powers = $('.h-powers'); this.purse = $('.h-coins'); this.queue = [];
   }
 
   // Lesson panel: what to do now, how far along, and which control to look at
@@ -118,8 +117,8 @@ export class Hud {
     if (this.last.bo !== p.boosting) { this.last.bo = p.boosting; this.root.classList.toggle('boosting', p.boosting); }
     const run = p.drifting ? Math.round(p.driftRun / 10) * 10 : 0;
     this.set('drift', run >= 50 ? `Drift ${run}` : '');
-    const ver = race.track.forks.map((f) => `${f.ver}${f.smashed}`).join();
-    if (this.last.ver !== ver) { this.last.ver = ver; this.shut.innerHTML = race.track.forks.filter((f) => f.blocked && !f.smashed).map((f) => { const p = race.track.route(f.mid, f.blocked === 'side'), [x, y] = this.map.map(p.x, p.z); return `<path d="M${(x - 5).toFixed(1)} ${(y - 5).toFixed(1)}l10 10m0 -10l-10 10"/>`; }).join(''); }
+    const wall = race.police?.blocks.now, ver = race.track.forks.map((f) => `${f.ver}${f.smashed}`).join() + (wall ? wall.s : '');
+    if (this.last.ver !== ver) { this.last.ver = ver; this.shut.innerHTML = race.track.forks.filter((f) => f.blocked && !f.smashed).map((f) => { const p = race.track.route(f.mid, f.blocked === 'side'), [x, y] = this.map.map(p.x, p.z); return `<path d="M${(x - 5).toFixed(1)} ${(y - 5).toFixed(1)}l10 10m0 -10l-10 10"/>`; }).join('') + (wall ? (() => { const p = race.track.at(wall.s), [x, y] = this.map.map(p.x, p.z); return `<g class="m-wall" transform="translate(${x.toFixed(1)} ${y.toFixed(1)})"><circle r="9"/><path d="M-6 0h12"/></g>`; })() : ''); }
     if ((this.beat = (this.beat || 0) + 1) % 4 === 0) race.cars.forEach((c, i) => { const [x, y] = c.parked ? [900, 900] : this.map.map(c.x, c.z); this.dot[i].setAttribute('transform', `translate(${x.toFixed(1)} ${y.toFixed(1)})`); });
     const wrong = p.wrongWay > 1.2;
     if (this.last.ww !== wrong) { this.last.ww = wrong; if (wrong) this.say('Wrong way', true); else this.msg.classList.remove('show'); }
@@ -134,19 +133,9 @@ export class Hud {
     const P = race.pulse, t = P.lock, name = p.finish != null ? '' : !t ? '' : t.type === 'cop' ? 'Police car' : t.type === 'block' ? 'Roadblock' : KINDS[t.ref.kind].name; this.set('aim', name); const c = Math.round(P.charge * 20); if (L.charge !== c) { L.charge = c; this.cells.forEach((u, i) => { u.style.transform = `scaleX(${Math.max(0, Math.min(1, c / 20 - i))})`; }); this.pulse.classList.toggle('dry', c < 20); this.fireBtn.classList.toggle('dry', c < 20); this.fireBtn.style.setProperty('--fill', `${(c / 20 / PULSE.shots) * 100}%`); }
     if (L.aimed !== !!t) { L.aimed = !!t; this.pulse.classList.toggle('aimed', !!t); this.fireBtn.classList.toggle('aimed', !!t); }
     const K = race.pickups, live = Object.keys(K.on).filter((k) => K.on[k] > 0), names = live.join(); this.set('coins', String(K.coins)); if (L.powers !== names) { L.powers = names; this.powers.innerHTML = live.map((k) => `<div style="--c:${POWERS[k].color}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${POWERS[k].icon}" fill="currentColor"/></svg><span>${POWERS[k].name}</span><i></i></div>`).join(''); this.drains = [...this.powers.querySelectorAll('i')]; } live.forEach((k, i) => { this.drains[i].style.transform = `scaleX(${(K.on[k] / POWERS[k].time).toFixed(2)})`; });
-    this.call(race, guide, mph);
   }
   coin() { const c = this.purse; c.classList.remove('hop'); void c.offsetWidth; c.classList.add('hop'); }
   far(g, mph) { const w = WORDS[g.kind]; return w.end ? (g.kind === 'quick' ? '' : 'So far') : w.show ? `${w.show(g.value, g.n, mph)}` : `${Math.min(g.n, Math.floor(g.value))}/${g.n}`; }
-
-  // The turn call: which way, how hard and how far off
-  call(race, n, mph) {
-    const L = this.last, v = Math.max(0, race.player.speed), on = !!n && race.state === 'racing' && race.player.finish == null && !(race.player.wrongWay > 1.2); if (L.nav !== on) { L.nav = on; this.nav.classList.toggle('on', on); } if (!on) return;
-    const near = n.kind !== 'ahead' && (n.kind !== 'bend' || n.now || n.dist < 45 + v * 4), kind = !near ? 'ahead' : n.kind, right = n.dir > 0, icon = kind === 'bend' ? n.hard + 1 : kind === 'split' ? 1 : 0;
-    const text = kind === 'ahead' ? 'Straight on' : kind === 'finish' ? 'Finish' : kind === 'split' ? `Keep ${right ? 'right' : 'left'}` : n.fast && !n.now ? 'Brake' : `${['Easy ', '', 'Sharp '][n.hard]}${right ? 'right' : 'left'}`; this.set('turn', text[0].toUpperCase() + text.slice(1));
-    const u = mph ? 1.0936 : 1, d = n.dist * u, step = d > 100 ? 10 : 5; this.set('dist', n.now || d < 5 || (n.kind === 'ahead' && n.dist > 320) ? '' : `${Math.round(d / step) * step} ${mph ? 'yd' : 'm'}`);
-    const look = `${icon}${icon && !right ? ' left' : ''}${kind === 'bend' && n.fast ? ' fast' : ''}${kind === 'ahead' ? ' calm' : ''}${kind === 'finish' ? ' end' : ''}`; if (L.look !== look) { L.look = look; this.turn.innerHTML = TURN[icon]; this.nav.className = `h-nav on${look.slice(1)}`; }
-  }
 
   // Achievement cards, one after another. small: a quick one that gives way when others are waiting
   toast(o) { if (this.queue.length > 1) this.queue = this.queue.filter((x) => !x.small); if (o.small && (this.busy || this.queue.length)) return; this.queue.push(o); if (!this.busy) this.deal(); }

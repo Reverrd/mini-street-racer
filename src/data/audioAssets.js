@@ -44,7 +44,14 @@ export const AUDIO_ASSETS = {
     glass:      { file: 'effects/glass.wav',           bus: 'effects', volume: 0.55, loop: false, max: 3, gap: 0.09 },  // a car window
     wreckage:   { file: 'effects/wreckage.wav',        bus: 'effects', volume: 0.75, loop: false, max: 3, gap: 0.08 },  // billboards, signs, shelters
     explosion:  { file: 'effects/explosion.wav',       bus: 'effects', volume: 0.95, loop: false, max: 1, gap: 0.5 },   // a fuel stop
+    crashBig:   { file: 'effects/crash-big.wav',       bus: 'effects', volume: 0.95, loop: false, max: 1, gap: 0.6 },   // into a roadblock
     siren:      { file: 'effects/siren.wav',           bus: 'effects', volume: 0.3,  loop: true },
+    policeRadio: { file: 'effects/police-radio.wav',   bus: 'effects', volume: 0.4,  loop: false, max: 1, gap: 4 },     // a burst of chatter
+    roadblock:  { file: 'effects/roadblock.wav',       bus: 'effects', volume: 0.6,  loop: false, max: 1, gap: 3 },     // police cars taking up places ahead
+    horn:       { file: 'effects/horn.wav',            bus: 'effects', volume: 0.5,  loop: false, max: 2, gap: 0.25 },  // other people's cars
+    hornBig:    { file: 'effects/horn-big.wav',        bus: 'effects', volume: 0.6,  loop: false, max: 1, gap: 0.6 },   // lorries and buses
+    passBy:     { file: 'effects/pass-by.wav',         bus: 'effects', volume: 0.6,  loop: false, max: 3, gap: 0.12 },  // a near miss
+    gravel:     { file: 'effects/gravel.wav',          bus: 'engine',  volume: 0.75, loop: true },                      // tyres on dirt, sand, stones or snow
     scrape:     { file: 'effects/scrape.mp3',          bus: 'effects', volume: 0.5,  loop: true },
     countdown:  { file: 'effects/countdown.mp3',       bus: 'effects', volume: 0.8,  loop: false },   // 3, 2, 1
     go:         { file: 'effects/countdown-go.mp3',    bus: 'effects', volume: 0.8,  loop: false },
@@ -86,6 +93,6 @@ export const AUDIO_ASSETS = {
 
   // Engine character for each type of car: below 1 is deeper, above 1 is higher.
   enginePitch: {
-    'Hot hatch': 1.08, Muscle: 0.84, Lightweight: 1.1, 'Drift coupe': 1, Hypercar: 1.12, 'Works special': 1.16, 'Midnight tune': 1.08,
+    'Hot hatch': 1.08, Muscle: 0.84, Lightweight: 1.1, 'Drift coupe': 1, Hypercar: 1.12, 'Works special': 1.16, 'Midnight tune': 1.08, 'League special': 1.04, 'Stripped racer': 0.94, 'One of one': 1.14,
   },
 };

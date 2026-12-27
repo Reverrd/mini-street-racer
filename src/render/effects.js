@@ -41,20 +41,21 @@ export class Effects {
     this.skidI = 0; this.last = new Map();
 
     // Flares on head and tail lamps, brightest when the lamp faces the camera
-    const L = 32, lg = (this.flareGeo = new THREE.BufferGeometry()); lg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(L * 3), 3).setUsage(THREE.DynamicDrawUsage)); lg.setAttribute('color', new THREE.BufferAttribute(new Float32Array(L * 3), 3).setUsage(THREE.DynamicDrawUsage));
+    const L = 96, lg = (this.flareGeo = new THREE.BufferGeometry()); lg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(L * 3), 3).setUsage(THREE.DynamicDrawUsage)); lg.setAttribute('color', new THREE.BufferAttribute(new Float32Array(L * 3), 3).setUsage(THREE.DynamicDrawUsage));
     this.flares = new THREE.Points(lg, new THREE.PointsMaterial({ map: glowTexture(), size: 1.5, vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); keepMask(this.flares.material); this.flares.frustumCulled = false; this.flares.renderOrder = 6; scene.add(this.flares);
     this.flareK = look.head > 0.5 ? 1 : 0.35;
   }
 
-  lights(cars, cam, models) {
+  lights(cars, cam, models, traffic) {
     const P = this.flareGeo.attributes.position, C = this.flareGeo.attributes.color; let n = 0;
     cars.forEach((c, i) => {
-      if (n > 28 || c.roll) return;
+      if (n > 28 || c.roll || c.parked) return;
       const s = Math.sin(c.h), o = Math.cos(c.h), dx = cam.position.x - c.x, dz = cam.position.z - c.z, d = Math.hypot(dx, dz) || 1, f = (dx * s + dz * o) / d, S = c.spec.shape, rear = f < 0, z = rear ? S.wheelZ[1] - 0.86 : S.wheelZ[0] + 0.72, y = c.y + (rear ? 0.8 : 0.66);
       const k = Math.max(0, Math.abs(f) - 0.25) ** 2 * this.flareK * (rear ? 0.16 + models[i].brake * 0.75 : 1.5) * Math.min(1, d / 9);
       for (const sx of [-0.62, 0.62]) { if (c.dmg?.zones[(rear ? 2 : 0) + (sx > 0 ? 0 : 1)] > 0.5) continue; P.setXYZ(n, c.x + s * z + o * sx, y, c.z + o * z - s * sx); rear ? C.setXYZ(n, k, k * 0.05, k * 0.03) : C.setXYZ(n, k, k * 0.95, k * 0.86); n++; }
     });
-    for (; n < 32; n++) C.setXYZ(n, 0, 0, 0);
+    traffic?.glows((x, y, z, k, front, braking, amber) => { if (n > 94) return; k *= this.flareK * (front ? 1.2 : 0.15 + (braking ? 0.7 : 0)); P.setXYZ(n, x, y, z); amber ? C.setXYZ(n, 0.8 * this.flareK, 0.34 * this.flareK, 0.03) : front ? C.setXYZ(n, k, k * 0.95, k * 0.86) : C.setXYZ(n, k, k * 0.05, k * 0.03); n++; });
+    for (; n < 96; n++) C.setXYZ(n, 0, 0, 0);
     P.needsUpdate = C.needsUpdate = true;
   }
 
@@ -68,6 +69,8 @@ export class Effects {
   }
   smoke(x, y, z, vx = 0, vz = 0, k = 1) { this.puff(x, y, z, vx, vz, this.air, 0.42 * k, 0.7, 3.4, 1.15); }
   dust(x, y, z, vx = 0, vz = 0) { this.puff(x, y, z, vx, vz, this.earth, 0.4, 0.7, 3.8, 1.0, 0.2); }
+  // Small stones thrown up behind the wheels
+  grit(x, y, z, vx, vz) { const r = () => Math.random() - 0.5, e = this.earth; this.spawn({ x, y: y + 0.1, z, vx: vx * 0.45 + r() * 3, vy: 2 + Math.random() * 3.2, vz: vz * 0.45 + r() * 3, grav: 9.8, life: 0.55, size: 0.1, r: e[0] * 0.5, g: e[1] * 0.5, b: e[2] * 0.5, a: 0.95 }); }
   spray(x, y, z, vx, vz, v) { this.puff(x, y, z, vx, vz, this.air, Math.min(0.3, v * 0.005), 0.35, 2.6, 0.5, 0.5); }
 
   sparks(x, y, z, vx, vz, n) {

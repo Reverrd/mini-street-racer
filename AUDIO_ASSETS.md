@@ -12,9 +12,10 @@ public/assets/audio/
   environment/  wind  rain  traffic  night  sea
   effects/      collision  scrape  countdown  countdown-go  button-click  menu-back
                 menu-transition  denied  lap  drift-bonus  coin  unlock  victory  defeat
+                horn  horn-big  pass-by  gravel  crash-big  police-radio  roadblock  siren  ...
 ```
 
-All of them are `.mp3`.
+Most are `.mp3`; the newer effects are `.wav`. Keep the ending when you replace one, or see *Other formats* below.
 
 ## Swap a sound
 
@@ -50,6 +51,14 @@ All of them are `.mp3`.
 | `environment/night` | Fog Pass: crickets | Loop | 10 to 20 s |
 | `environment/sea` | Container Row and Sunrise Causeway | Loop | 10 to 20 s |
 | `effects/collision` | Hitting a wall or a car (harder hits are louder) | Once | 0.5 to 2 s |
+| `effects/horn` | Somebody else's car horn | Once | about 0.8 s |
+| `effects/horn-big` | A lorry or bus horn | Once | about 1 s |
+| `effects/pass-by` | A near miss: air and tyres rushing past | Once | about 1 s |
+| `effects/gravel` | Your tyres on dirt, gravel, sand or grass | Loop | 3 to 6 s |
+| `effects/crash-big` | Running into a police roadblock | Once | 2 to 3 s |
+| `effects/police-radio` | A burst of radio chatter during a chase | Once | 1 to 2 s |
+| `effects/roadblock` | Police cars taking up places ahead | Once | about 2 s |
+| `effects/siren` | Police sirens, louder when they are close | Loop | 2 to 5 s |
 | `effects/scrape` | Rubbing along a wall | Loop | 2 to 5 s |
 | `effects/countdown` | 3, 2, 1 | Once | under 0.8 s |
 | `effects/countdown-go` | Go | Once | 1 to 1.5 s |

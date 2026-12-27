@@ -22,8 +22,12 @@ export class Forks {
     this.open = panel(true); this.shut = panel(false);
     const frame = light(new THREE.MeshStandardMaterial({ color: '#3a3e46', metalness: 0.7, roughness: 0.5 })), hazard = canvasTexture(128, 64, (g) => { g.fillStyle = '#e8b210'; g.fillRect(0, 0, 128, 64); g.fillStyle = '#15161a'; for (let x = -64; x < 128; x += 42) { g.beginPath(); g.moveTo(x, 64); g.lineTo(x + 21, 64); g.lineTo(x + 85, 0); g.lineTo(x + 64, 0); g.fill(); } });
     for (const f of F) {
-      let s = f.s0; while (f.off(s) / 2 < ISLAND + 0.9) s += 1; // the tip of the island
-      const c = this.track.at(s), lat = (f.side * f.off(s)) / 2, g = new THREE.Group(); g.position.set(c.x - c.tz * lat, c.y, c.z + c.tx * lat); g.rotation.y = this.track.at(s - 40).h + Math.PI;
+      let s = f.s0; while (f.edge(f.off(s)) < ISLAND + 0.9) s += 1; // the tip of the island
+      const c = this.track.at(s), lat = f.side * f.edge(f.off(s)), g = new THREE.Group(); g.position.set(c.x - c.tz * lat, c.y, c.z + c.tx * lat); g.rotation.y = this.track.at(s - 40).h + Math.PI;
+      if (f.rough || f.half < 8) { // no signal here, only a board with a name on it
+        const board = (div) => canvasTexture(512, 192, (x) => { x.fillStyle = div ? '#e8861a' : f.rough ? '#5b4431' : '#12261f'; x.fillRect(0, 0, 512, 192); if (!div && f.rough) { x.strokeStyle = 'rgba(0,0,0,.28)'; x.lineWidth = 3; for (let y = 14; y < 192; y += 23) { x.beginPath(); x.moveTo(0, y); x.bezierCurveTo(170, y + 7, 330, y - 7, 512, y + 3); x.stroke(); } } x.strokeStyle = x.fillStyle = div ? '#141414' : '#f4ead2'; x.lineWidth = 9; x.strokeRect(10, 10, 492, 172); x.textAlign = 'center'; x.textBaseline = 'middle'; let z = 74; do { x.font = `800 ${z}px "Anybody Variable", sans-serif`; z -= 3; } while (x.measureText(div ? 'Diversion' : f.name).width > 440); x.fillText(div ? 'Diversion' : f.name, 256, 70); const d = f.side; x.lineWidth = 17; x.lineCap = x.lineJoin = 'round'; x.beginPath(); x.moveTo(256 - 80 * d, 138); x.lineTo(256 + 80 * d, 138); x.moveTo(256 + 50 * d, 112); x.lineTo(256 + 82 * d, 138); x.lineTo(256 + 50 * d, 164); x.stroke(); }, { aniso: 8 });
+        const maps = [board(false), board(true)], wood = light(new THREE.MeshStandardMaterial({ color: '#4c3a2a', roughness: 0.95 })), post = new THREE.Mesh(merge([part(box(0.2, 3.6, 0.2), '#fff', -2, 1.6, -0.12), part(box(0.2, 3.6, 0.2), '#fff', 2, 1.6, -0.12), part(box(5.1, 2, 0.1), '#fff', 0, 2.6, -0.06)]), wood); post.castShadow = q.shadow > 0; const face = new THREE.Mesh(new THREE.PlaneGeometry(5, 1.88), new THREE.MeshBasicMaterial({ map: maps[0], color: new THREE.Color(1, 1, 1).multiplyScalar(world.look.lampPow > 0 ? 0.8 : 1) })); face.position.set(0, 2.6, 0); g.add(post, face); scene.add(g); this.list.push({ f, faces: [], face, maps, ver: -1, bits: [], loose: false }); continue;
+      }
       const legs = new THREE.Mesh(merge([part(box(0.2, 6.6, 0.2), '#fff', -1.9, 3.2, -0.2), part(box(0.2, 6.6, 0.2), '#fff', 1.9, 3.2, -0.2), part(box(6.5, 3.2, 0.24), '#fff', 0, 5.1, -0.15)]), frame); legs.castShadow = q.shadow > 0; g.add(legs);
       const nose = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.62, 1.05, 18), light(new THREE.MeshStandardMaterial({ map: hazard, roughness: 0.5 }))); nose.position.set(0, 0.45, 1.6); nose.castShadow = q.shadow > 0; g.add(nose);
       const faces = [-1, 1].map((x) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 2.8), new THREE.MeshBasicMaterial({ map: this.open, color: new THREE.Color(1.9, 1.9, 1.9) })); m.position.set(x * 1.58, 5.1, 0); g.add(m); return m; });
@@ -42,6 +46,7 @@ export class Forks {
   lay(l) {
     const { f } = l, T = this.track; l.ver = f.ver; l.loose = false; l.dirty = true;
     l.faces.forEach((m, i) => { const side = (i ? 1 : -1) === f.side, shut = f.blocked === (side ? 'side' : 'main'); m.material.map = shut ? this.shut : this.open; });
+    if (l.face) l.face.material.map = l.maps[f.blocked ? 1 : 0];
     const on = f.blocked === 'side'; l.bits = [...ROW.map((r) => [r, true]), ...CONES.map((r) => [r, false])].map(([[lat, ahead], bar]) => { const c = T.route(f.mid + ahead, on), x = lat * f.gap; return { bar, x: c.x - c.tz * x, y: c.y, z: c.z + c.tx * x, lat: x, ry: c.h + Math.PI / 2, rx: 0, rz: 0, floor: c.y, v: null, hide: !f.blocked }; });
   }
 

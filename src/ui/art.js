@@ -34,8 +34,6 @@ export function trackCard(def) {
   return `<img class="trackart" src="./assets/images/backgrounds/${def.id}.webp" alt="" draggable="false" style="--a:${t.skyTop};--b:${t.skyLow}" /><svg class="outline" viewBox="-60 -60 120 120" aria-hidden="true"><path d="${outline(def).d}"/></svg>`;
 }
 
-// Arrows for the turn call: straight on, easy bend, bend, sharp bend. Drawn to the right and mirrored for the left
-export const TURN = ['M12 21V5M6 10l6-7 6 7', 'M8 21v-6c0-4 3-5 8-9M9 4h8v8', 'M7 21v-8c0-3 2-4 5-4h7M14 3l6 6-6 6', 'M6 21V11h12M12 4l7 7-7 7'].map((d) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linejoin="round"/></svg>`);
 export const ICON = {
   star: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 3 6.6 7.2.8-5.4 4.8 1.6 7.1L12 17.6 5.6 21.300l1.600-7.100L1.800 9.400 9 8.600z" fill="currentColor"/></svg>',
   back: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4 7 12l8 8" fill="none" stroke="currentColor" stroke-width="3.4"/></svg>',

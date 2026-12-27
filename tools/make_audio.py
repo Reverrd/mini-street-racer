@@ -673,9 +673,55 @@ def defeat():
     for at, ms, d in ((0, (56, 60, 63), 0.34), (0.38, (55, 58, 62), 0.34), (0.76, (53, 56, 60), 1.6)): stab(r, y, ms, at, d, 1, d * 0.6, 1500); put(y, bell(hz(ms[2] + 12), 1.0, 1, 1.4, 0.5), secs(at), 0.35, 0)
     put(y, np.stack([kick(r, True)] * 2), secs(0.76), 0.6); shot('effects/defeat', wetshot(r, y, 2.6, 0.35, 1.8), -18, 112, b=0.7)
 
+# ------------------------------------------------------------------ traffic, police and loose ground. None of these need ffmpeg
+def soft(x, k): return np.convolve(x, np.hanning(k + 2)[1:-1] * 2 / (k + 1), 'same')
+def hoot(name, notes, dur, dark):
+    """A car horn: two notes held together, with the buzz of a metal plate."""
+    sr = 22050; r = np.random.default_rng(101); t = np.arange(int(sr * (dur + 0.35))) / sr; y = np.zeros(len(t))
+    for f in notes:
+        p = TAU * f * t * (1 + 0.0009 * np.sin(TAU * 5.3 * t)); y += sum(np.sin(k * p + k * k) * np.exp(-((k * f - 1500 * dark) / (1300 * dark)) ** 2) * (0.7 + 0.6 * r.random()) for k in range(1, int(9000 / f)))
+    y = np.tanh(1.3 * y / np.abs(y).max()) * np.minimum(1, t / 0.012) * np.where(t < dur, 1, np.exp(-np.maximum(t - dur, 0) / 0.028))
+    plain(name, air(y, sr, 0.085, 0.2), sr)
+def horn(): hoot('horn', (415, 523), 0.42, 1)
+def horn_big(): hoot('horn-big', (185, 233, 277), 0.75, 0.55)
+def pass_by():
+    """A car going the other way: a rush of air and tyres that swells, drops in pitch and is gone."""
+    sr = 22050; r = np.random.default_rng(103); t = np.arange(int(sr * 0.95)) / sr; n = r.standard_normal(len(t)); u = t - 0.3; k = 1 / (1 + np.exp(u / 0.045))
+    swell = 1 / (1 + (u / np.where(u < 0, 0.085, 0.15)) ** 2); y = (1.4 * (soft(n, 7) * k + soft(n, 15) * 1.3 * (1 - k)) + 2.2 * soft(n, 60)) * swell
+    y += 0.5 * np.sign(np.sin(TAU * np.cumsum(92 + 46 * k) / sr)) * swell ** 1.4 * 0.4; plain('pass-by', soft(y, 3) * np.minimum(1, t / 0.05) * np.minimum(1, (t[-1] - t) / 0.15), sr)
+def crash_big():
+    """Into a police car at speed: the blow, the metal folding, then parts and glass coming down."""
+    sr = 22050; r = np.random.default_rng(104); t = np.arange(int(sr * 2.3)) / sr; n = r.standard_normal(len(t)); y = np.zeros(len(t))
+    y += 2.6 * np.sin(TAU * np.cumsum(36 + 95 * np.exp(-t / 0.035)) / sr) * np.exp(-t / 0.2) + 2 * soft(n, 26) * np.exp(-t / 0.13) + 1.2 * n * np.exp(-t / 0.012)
+    for a in np.cumsum(r.exponential(0.035, 18)): u = np.maximum(t - a, 0); y += (t >= a) * (1.1 * np.exp(-a / 0.35)) * soft(n, 5) * np.exp(-u / r.uniform(0.012, 0.05)) * (0.5 + 0.5 * np.sign(np.sin(TAU * r.uniform(60, 170) * u)))
+    y = np.tanh(1.3 * y) + 0.75 * pings(r, t, 44, 0.24, 240, 1900, 0.1) + 0.5 * pings(r, t, 90, 0.5, 2400, 8500, 0.035); plain('crash-big', y * np.minimum(1, (t[-1] - t) / 0.3), sr, 0.88)
+def police_radio():
+    """Radio chatter: a click, a clipped voice through a tiny speaker, a click. It says no real words."""
+    sr = 22050; r = np.random.default_rng(105); t = np.arange(int(sr * 1.75)) / sr; n = r.standard_normal(len(t)); y = np.zeros(len(t)); at = 0.2
+    while at < 1.38:                                                                             # one syllable at a time
+        d = r.uniform(0.07, 0.15); i = (t >= at) & (t < at + d); u = (t[i] - at) / d; f0 = 118 * r.uniform(0.88, 1.18) * (1.06 - 0.14 * u) * (1 - 0.1 * at); p = TAU * np.cumsum(f0) / sr; a, b = r.uniform(420, 780), r.uniform(1050, 2150)
+        y[i] += sum(np.sin(k * p) / k ** 0.4 * (np.exp(-((k * 118 - a) / 170) ** 2) + 0.75 * np.exp(-((k * 118 - b) / 230) ** 2)) for k in range(2, 24)) * np.sin(np.pi * u) ** 0.6
+        if r.random() < 0.45: j = (t >= at - 0.03) & (t < at + 0.012); y[j] += 1.1 * n[j]                                                                                                            # a consonant
+        at += d + r.choice([0.012, 0.03, 0.11], p=[0.5, 0.35, 0.15])
+    on = (t > 0.1) & (t < 1.5); y = np.tanh(2.6 * y / np.abs(y).max()) * on + 0.13 * n * on + 0.9 * n * (np.abs(t - 0.1) < 0.012) + 1.1 * n * np.where(t > 1.5, np.exp(-np.maximum(t - 1.5, 0) / 0.05), 0) + 0.45 * np.sin(TAU * 1320 * t) * (np.abs(t - 0.055) < 0.035)
+    plain('police-radio', np.fft.irfft(np.fft.rfft(y) * (lambda q: hp(q, 520) * lp(q, 2700))(np.maximum(np.fft.rfftfreq(len(y), 1 / sr), 1e-3)), len(y)), sr, 0.7)
+def roadblock():
+    """Cars taking up places across the road: two tyre squeals, a barrier dropped, and a yelp of the siren."""
+    sr = 22050; r = np.random.default_rng(106); t = np.arange(int(sr * 2.0)) / sr; n = r.standard_normal(len(t)); y = np.zeros(len(t))
+    for a, d, f in ((0, 0.62, 1050), (0.38, 0.7, 860)):
+        u = np.clip((t - a) / d, 0, 1); p = TAU * np.cumsum(f * (1.08 - 0.3 * u) * (1 + 0.012 * soft(n, 200) * 6)) / sr; y += (np.sin(p) + 0.5 * np.sin(2.02 * p) + 0.3 * np.sin(3.01 * p) + 0.6 * soft(n, 4)) * np.sin(np.pi * u) ** 0.7 * 0.55
+    for a in (0.95, 1.12): u = np.maximum(t - a, 0); y += (t >= a) * (1.5 * np.sin(TAU * 74 * u) * np.exp(-u / 0.07) + 1.1 * soft(n, 5) * np.exp(-u / 0.025) + 0.5 * np.sin(TAU * 612 * u) * np.exp(-u / 0.09))
+    u = np.clip((t - 1.2) / 0.62, 0, 1); p = TAU * np.cumsum(640 + 760 * np.abs(np.sin(TAU * 1.6 * u))) / sr; y += 0.55 * np.tanh(1.6 * np.sin(p) + 0.7 * np.sin(2 * p)) * np.sin(np.pi * u) ** 0.4; plain('roadblock', air(y, sr, 0.13, 0.25), sr)
+def gravel():
+    """Tyres on dirt and stones, as a loop: a low rumble with thousands of small stones in it."""
+    sr = 22050; r = np.random.default_rng(107); m = sr * 3; t = np.arange(m) / sr; q = np.maximum(np.fft.rfftfreq(m, 1 / sr), 1e-3); go = lambda x, h: np.fft.irfft(np.fft.rfft(x) * h(q), m); n = r.standard_normal(m)
+    stones = np.zeros(m); i = r.integers(0, m, 2600); stones[i] = r.lognormal(0, 0.8, 2600) * r.choice([-1, 1], 2600); big = np.zeros(m); i = r.integers(0, m, 90); big[i] = r.lognormal(0, 0.5, 90)
+    grain = norm(go(stones, lambda f: bp(f, 2300, 0.8) + 0.7 * bp(f, 4200, 1.5) + 0.6 * bp(f, 1100, 1.2))); wob = 1 + 0.22 * np.sin(TAU * 3 * t / 3 + 1) + 0.14 * np.sin(TAU * 7 * t / 3)
+    y = grain * wob + 0.8 * norm(go(n, lambda f: bp(f, 150, 0.7))) + 0.45 * norm(go(n, lambda f: bp(f, 900, 0.6))) + 0.5 * norm(go(big, lambda f: bp(f, 420, 3))); plain('gravel', np.tanh(0.5 * y), sr, 0.75)
+
 JOBS = {f.__name__.replace('_', '-'): f for f in (race_music, menu_music, victory_music, defeat_music, engine_idle, engine_acceleration, engine_revving, engine_braking, engine_skid, engine_boost,
-        gear_shift, wind, rain, traffic, night, sea, collision, siren, glass, wreckage, explosion, pulse_fire, pulse_hit, lock, checkpoint, objective, milestone, coin_pick, power_up, scrape, countdown, countdown_go, button_click, menu_back, menu_transition, denied, lap, drift_bonus, coin, unlock, victory, defeat)}
-LOOPS = {'race-music', 'menu-music', 'engine-idle', 'engine-acceleration', 'engine-revving', 'engine-braking', 'engine-skid', 'engine-boost', 'wind', 'rain', 'traffic', 'night', 'sea', 'scrape'}
+        gear_shift, wind, rain, traffic, night, sea, collision, siren, glass, wreckage, explosion, horn, horn_big, pass_by, crash_big, police_radio, roadblock, gravel, pulse_fire, pulse_hit, lock, checkpoint, objective, milestone, coin_pick, power_up, scrape, countdown, countdown_go, button_click, menu_back, menu_transition, denied, lap, drift_bonus, coin, unlock, victory, defeat)}
+LOOPS = {'race-music', 'menu-music', 'engine-idle', 'engine-acceleration', 'engine-revving', 'engine-braking', 'engine-skid', 'engine-boost', 'wind', 'rain', 'traffic', 'night', 'sea', 'scrape', 'gravel', 'siren'}
 
 def run(name): t = time.time(); JOBS[name](); return name, time.time() - t
 

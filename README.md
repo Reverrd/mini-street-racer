@@ -22,7 +22,7 @@ npm test         # whole races without a screen, plus sound, offline and split-r
 | Boost | Space, Shift or E | Boost |
 | Fire the pulse | F or Enter | Pulse |
 | Aim at another target | Q or Tab | |
-| Change camera | C | Camera button |
+| Change camera (behind, close, from the driver's seat, bonnet) | C | Camera button |
 | Pause / back on track | Esc or P / R | Pause button |
 
 **Game controller:** left stick steers, right trigger is gas, left trigger is brake, A boosts, X or RB fires, Y or LB changes target, Back is the camera, B puts you back on the track, Start pauses. The stick and A also work the menus.
@@ -37,7 +37,7 @@ Brake while turning to start a drift, then hold the turn on the gas. Boost refil
 
 ## Finding your way
 
-An arrow floats over the road before each bend, and the call at the top of the screen says which way and how far. Yellow is an easy bend, red means you are too fast for it: brake. Small chevrons mark the bend itself. Where the road splits, the arrow points at the open side.
+An arrow floats over the road before each bend. Yellow is an easy bend, red means you are too fast for it: brake. Small chevrons mark the bend itself. Where the road splits, the arrow points at the open side.
 
 ## Coins and power-ups
 
@@ -53,11 +53,19 @@ Every race has three objectives, such as speed, clean checkpoints or things to d
 
 ## Split roads and tip-overs
 
-Every track splits in two places. Roadblocks are placed at random, so usually one way is closed; the sign, a message and red crosses on the map say which, and it can change each lap. A roadblock can be smashed, at the cost of most of your speed.
+Every track splits in several places. Some splits are two tarmac roads: usually one is closed at random, and the sign, the arrow and red crosses on the map say which. Others are narrow side routes: alleys, forest and farm tracks, gravel, sand. Most are shorter, but loose ground slides and slows you, so lift off as you turn in. Coins and power-ups lie on both roads. A barrier can be smashed, at the cost of most of your speed.
 
 Swerve hard into a rival at speed, or ram one from behind much faster than it is going, to roll it over. You get 25% boost and a short slow-motion shot; the rival lands, recovers and races on. Turn the shot off under Settings, **Slow-motion crashes**.
 
 One hit only rocks a car. It takes a few in quick succession, and a car that has just rolled cannot be rolled again for a while.
+
+## Traffic
+
+Some races run through ordinary traffic: cars, taxis, vans, lorries and buses that keep their lanes, signal, brake, sound the horn and pull over for sirens. Passing one closely fills some boost; hitting one costs you speed. It appears only in story races where it belongs, and in quick play if you choose it.
+
+## Phases
+
+After the twelve story races the story goes on in phases of ten races, each with its own rival, places, weather and prize. **Story mode** shows how far you are.
 
 ## Damage and smashing things
 
@@ -69,7 +77,7 @@ To play the story from the first race, open **Story mode** and press **Start the
 
 ## Ramps, police and people
 
-Hit a ramp fast and straight for a long jump, which fills your boost. Big jumps play in slow motion from the side; **Settings** can switch that off. In some story races, and in quick play if you switch **Police** on, police cars join and try to box you in: if they hold you nearly still, the Busted bar fills. People line the road and jump clear of it in time; nobody can be hit.
+Hit a ramp fast and straight for a long jump, which fills your boost. Big jumps play in slow motion from the side; **Settings** can switch that off. In some story races, and in quick play if you switch **Police** on, police cars join and try to box you in: if they hold you nearly still, the Busted bar fills. In later chases they also set roadblocks across the road: look for the gap, slow down and thread it. Hitting one at speed wrecks the car in slow motion, and you carry on dented. People line the road and jump clear of it in time; nobody can be hit.
 
 ## Story scenes
 

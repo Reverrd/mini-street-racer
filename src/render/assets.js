@@ -1,7 +1,7 @@
 // Loads pictures and models once, shares them, and carries on with a plain stand-in when a file is missing.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { SURFACE, FACADE, PROP, NEEDS, SKY, VEHICLE } from '../data/visualAssets.js';
+import { SURFACE, FACADE, PROP, NEEDS, SKY, VEHICLE, CIVILIAN } from '../data/visualAssets.js';
 
 const base = `${import.meta.env.BASE_URL}assets/`, texLoader = new THREE.TextureLoader(), gltf = new GLTFLoader();
 const texs = new Map(), models = new Map(), warned = new Set();
@@ -56,10 +56,12 @@ export function release(kind) {
   for (const [list, from] of [[need.surface, SURFACE], [need.facade, FACADE]]) for (const n of list) for (const k of ['color', 'normal', 'orm', 'light']) keep.add(`${from[n]}-${k}.webp`);
   for (const [path, p] of texs) if (path.startsWith('textures/') && !keep.has(path)) { texs.delete(path); p.then((t) => t.dispose()); }
   const props = new Set(need.prop.map((n) => PROP[n]));
-  for (const [path, p] of models) if (!path.startsWith('models/vehicles/') && !props.has(path)) { models.delete(path); p.then((g) => g?.traverse((o) => { o.geometry?.dispose(); for (const m of [].concat(o.material || [])) { for (const v of Object.values(m)) if (v?.isTexture) v.dispose(); m.dispose(); } })); }
+  for (const [path, p] of models) if (!path.startsWith('models/vehicles/') && !path.startsWith('models/traffic/') && !props.has(path)) { models.delete(path); p.then((g) => g?.traverse((o) => { o.geometry?.dispose(); for (const m of [].concat(o.material || [])) { for (const v of Object.values(m)) if (v?.isTexture) v.dispose(); m.dispose(); } })); }
 }
 
 export const vehicle = async (id) => (await model(VEHICLE(id))) || (id === 'pip' ? null : model(VEHICLE('pip')));
+
+export const civilian = (id) => model(CIVILIAN(id));
 
 export async function trackAssets(kind, q, onStep = () => {}) {
   const need = NEEDS[kind], out = { surface: {}, facade: {}, prop: {} }, jobs = [];

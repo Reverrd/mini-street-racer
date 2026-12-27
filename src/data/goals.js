@@ -34,6 +34,13 @@ export function quickGoals(difficulty, police, seed) {
   if (police && rand() < 0.6) out.push(g('escape', 1, 60 + 30 * k, 40 + 20 * k)); while (out.length < 3) { const n = names[Math.floor(rand() * names.length)]; if (!out.some((x) => x.kind === n)) out.push(g(n, POOL[n][k], 40 + 30 * k, 35 + 20 * k)); } return out;
 }
 
+// Objectives for a level that phases.js makes: three that suit it, always the same three
+export function madeGoals(level, phase, L) {
+  const P = Math.min(phase, 6), all = { smash: 5 + P, hits: 4 + (P >> 1), speed: [61.12, 62.5, 63.9, 65.28][Math.min(3, P >> 1)], air: 1, slide: 800 + 100 * P, drift: 2500, gates: 4, nitro: 3, stations: 2, billboards: 2, coins: 25, powers: 2, tidy: 40, flawless: 4 }, cash = 150 + 40 * P, xp = 70 + 10 * P;
+  if (L.rivals.length > 1) Object.assign(all, { passes: Math.min(3, L.rivals.length), lead: 25 }); const names = Object.keys(all), out = L.police ? [g('escape', 1, cash, xp)] : [];
+  for (let r = level * 7 + 3; out.length < 3; r += 5) { const n = names[r % names.length]; if (!out.some((x) => x.kind === n)) out.push(g(n, all[n], cash, xp)); else r++; } return out;
+}
+
 // One-off jobs, opened by your driver level. need is what winning takes; goals are extra.
 const QUIET = [];
 export const CHALLENGES = [
@@ -42,9 +49,9 @@ export const CHALLENGES = [
   { id: 'gloves', title: 'Kid gloves', level: 2, track: 'causeway', laps: 1, need: { knocks: 1, time: 85 }, rivals: QUIET, reward: 700, xp: 160, who: 'sister', text: 'One touch. That’s all you get.', goals: [g('gates', 3), g('slide', 400), g('nitro', 2.5)] },
   { id: 'trap', title: 'Speed trap', level: 3, track: 'desert', laps: 2, need: { place: 2, speed: 61.12 }, ease: 0.3, rivals: [['Fern', 'pip', '#6fc36a', 0.84], ['Neon Jo', 'wren', '#ff4f9a', 0.86], ['Mesa', 'brute', '#d9694a', 0.88]], reward: 900, xp: 180, who: 'dust', text: 'There’s a camera on the lake bed. Give it something to photograph.', goals: [g('lead', 15), g('passes', 3), g('nitro', 3)] },
   { id: 'sideways', title: 'Sideways', level: 3, track: 'pass', laps: 2, need: { drift: 7000 }, rivals: QUIET, reward: 1000, xp: 200, who: 'sister', text: 'Don’t race it. Slide it.', goals: [g('slide', 1200), g('gates', 3), g('faster', 1)] },
-  { id: 'heat', title: 'Turn up the heat', level: 4, track: 'city', flip: true, laps: 2, need: { hits: 5 }, police: { cars: 3, from: 150, heat: 0.5 }, rivals: QUIET, reward: 1300, xp: 240, who: 'static', text: 'They want a chase, so give them one. Then vanish.', goals: [g('escape', 1), g('stations', 1), g('tips', 1)] },
+  { id: 'heat', title: 'Turn up the heat', level: 4, track: 'city', flip: true, laps: 2, need: { hits: 5 }, police: { cars: 3, from: 150, heat: 0.5, blocks: 2 }, rivals: QUIET, reward: 1300, xp: 240, who: 'static', text: 'They want a chase, so give them one. Then vanish.', goals: [g('escape', 1), g('stations', 1), g('tips', 1)] },
   { id: 'flight', title: 'Flight school', level: 5, track: 'harbour', flip: true, laps: 2, need: { air: 1.2, smash: 1500 }, rivals: QUIET, reward: 1400, xp: 260, who: 'dock', text: 'I put a bet on you reaching the other crane. Don’t ask how much.', goals: [g('speed', 61.12), g('billboards', 3), g('flawless', 4)] },
-  { id: 'everyone', title: 'Everyone at once', level: 6, track: 'causeway', laps: 2, need: { place: 1 }, ease: 0.1, police: { cars: 2, from: 900, heat: 0.55 }, rivals: [['Dockside', 'brute', '#ff7a3c', 0.89], ['Static', 'yokai', '#33d0e8', 0.89], ['Mesa', 'brute', '#d9694a', 0.9], ['Hush', 'wren', '#5b7f8c', 0.91]], reward: 2200, xp: 400, who: 'marlo', text: 'All of them, one road, and Rourke’s awake. I packed sandwiches.', goals: [g('lead', 25, 200), g('passes', 4, 200), g('escape', 1, 200)] },
+  { id: 'everyone', title: 'Everyone at once', level: 6, track: 'causeway', laps: 2, need: { place: 1 }, ease: 0.1, police: { cars: 2, from: 900, heat: 0.55, blocks: 1 }, rivals: [['Dockside', 'brute', '#ff7a3c', 0.89], ['Static', 'yokai', '#33d0e8', 0.89], ['Mesa', 'brute', '#d9694a', 0.9], ['Hush', 'wren', '#5b7f8c', 0.91]], reward: 2200, xp: 400, who: 'marlo', text: 'All of them, one road, and Rourke’s awake. I packed sandwiches.', goals: [g('lead', 25, 200), g('passes', 4, 200), g('escape', 1, 200)] },
 ];
 
 // Driver level: how far your name has travelled. Total XP needed for each.

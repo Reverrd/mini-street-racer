@@ -37,10 +37,32 @@ function sortPart(node, root) {
   return out;
 }
 
-function parts(scene) {
+// A plain figure for every car but the player's: just enough of a person to see through tinted glass
+function figure(seats, glass) {
+  seats.computeBoundingBox(); glass.computeBoundingBox(); const wz = seats.boundingBox.max.z - 0.5, x = 0.36, y = Math.min(1.2, glass.boundingBox.max.y - 0.2) - 0.02, z = wz - 0.44, by = y - 0.28, V = (...a) => new THREE.Vector3(...a);
+  const limb = (a, b, r) => { const d = b.clone().sub(a), g = new THREE.CylinderGeometry(r * 0.8, r, d.length(), 7, 1); g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), d.normalize())); const m = a.clone().add(b).multiplyScalar(0.5); return g.translate(m.x, m.y, m.z); };
+  const skin = '#8a5f49', cloth = '#1d2027', hair = '#15110f', list = [[new THREE.SphereGeometry(0.098, 12, 10).scale(0.86, 1.22, 1).translate(x, y, z), skin], [new THREE.SphereGeometry(0.106, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55).scale(0.9, 1.2, 1.02).rotateX(-0.35).translate(x, y + 0.012, z - 0.012), hair], [new THREE.CylinderGeometry(0.05, 0.06, 0.14, 8).translate(x, y - 0.15, z - 0.02), skin],
+    [new THREE.CapsuleGeometry(0.13, 0.3, 4, 12).scale(1.45, 1, 0.85).rotateX(0.2).translate(x, by - 0.16, z - 0.08), cloth]];
+  for (const s of [-1, 1]) { const a = V(x + s * 0.18, by - 0.02, z - 0.05), e = V(x + s * 0.25, by - 0.27, z + 0.13), h = V(x + s * 0.17, by - 0.12, wz - 0.04); list.push([limb(a, e, 0.055), cloth], [limb(e, h, 0.045), cloth], [new THREE.SphereGeometry(0.045, 7, 6).translate(h.x, h.y, h.z), skin]); }
+  const out = mergeGeometries(list.map(([g, c]) => { const n = g.attributes.position.count, k = new THREE.Color(c); g.deleteAttribute('uv'); g.setAttribute('ao', attr(n, 1, (a, i) => { a[i] = 0.8; })); g.setAttribute('color', attr(n, 3, (a, i) => k.toArray(a, i))); g.setAttribute('rm', attr(n, 2, (a, i) => { a[i] = 0.8; a[i + 1] = 0; })); return g; }));
+  if (seats.index && !(seats.index.array instanceof Uint16Array)) out.setIndex(new THREE.BufferAttribute(Uint32Array.from(out.index.array), 1));
+  return mergeGeometries([seats, out]);
+}
+// The shade baked into the bodywork is measured corner by corner and comes out blotchy. Average it with its neighbours.
+function smooth(g) {
+  const P = g.attributes.position.array, a = g.attributes.ao.array, n = a.length, I = g.index.array, ids = new Map(), at = new Int32Array(n); let m = 0;
+  for (let i = 0; i < n; i++) { const k = `${Math.round(P[i * 3] * 2e3)},${Math.round(P[i * 3 + 1] * 2e3)},${Math.round(P[i * 3 + 2] * 2e3)}`; let j = ids.get(k); if (j === undefined) ids.set(k, (j = m++)); at[i] = j; }
+  let v = new Float32Array(m), c = new Float32Array(m); for (let i = 0; i < n; i++) { v[at[i]] += a[i]; c[at[i]]++; } for (let j = 0; j < m; j++) v[j] /= c[j];
+  for (let go = 0; go < 4; go++) { const s = v.slice(); c.fill(1); for (let t = 0; t < I.length; t += 3) for (let e = 0; e < 3; e++) { const p = at[I[t + e]], q = at[I[t + ((e + 1) % 3)]]; s[p] += v[q]; s[q] += v[p]; c[p]++; c[q]++; } for (let j = 0; j < m; j++) s[j] /= c[j]; v = s; }
+  for (let i = 0; i < n; i++) a[i] = v[at[i]];
+}
+
+export function parts(scene) {
   if (cache.has(scene)) return cache.get(scene);
   const find = (n) => scene.getObjectByName(n), body = find('body');
-  const p = { body: sortPart(body || scene, scene), far: sortPart(find('body_lod1'), scene), wheel: sortPart(find('wheel'), scene), wheelFar: sortPart(find('wheel_lod1'), scene), brake: sortPart(find('brake'), scene) };
+  const p = { body: sortPart(body || scene, scene), far: sortPart(find('body_lod1'), scene), wheel: sortPart(find('wheel'), scene), wheelFar: sortPart(find('wheel_lod1'), scene), brake: sortPart(find('brake'), scene), seats: sortPart(find('seats'), scene), inside: sortPart(find('inside'), scene), steer: sortPart(find('steer'), scene) };
+  if (p.body?.paint) smooth(p.body.paint);
+  if (p.seats?.detail && p.body?.glass) { p.seats.detail = figure(p.seats.detail, p.body.glass); p.seats.detail.userData.shared = true; }
   cache.set(scene, p);
   return p;
 }
@@ -85,7 +107,7 @@ export class CarModel {
         if ( vDent > .02 ) { float where = smoothstep( .35, .75, kn( vObj.zy * vec2( 1.7, 2.6 ) + 9. ) * .7 + vDent * .45 ), line = kn( vObj.zy * vec2( 3.2, 120. ) + vObj.x * 11. ), fine = kn( vObj.zy * vec2( 9., 230. ) + 40. ); float s = where * max( smoothstep( .66, .74, line ), .6 * smoothstep( .70, .78, fine ) ) * min( 1., vDent * 2.2 ); diffuseColor.rgb = mix( diffuseColor.rgb, mix( vec3( .05 ), vec3( .42, .43, .45 ), fine ), s ); diffuseColor.rgb = mix( diffuseColor.rgb, vec3( .035, .033, .03 ), where * vDent * .38 ); diffuseColor.rgb *= 1. - vDent * .28; } }`, // scraped to bare metal, and grubby
       normal: `if ( vDent > .03 ) normal = normalize( mix( normal, normalize( cross( dFdx( vViewPosition ), dFdy( vViewPosition ) ) ), min( .85, vDent * 1.6 ) ) );` + (q.normals ? `{ float d = length( vViewPosition ), k = .055 * ( 1. - smoothstep( ${studio ? '6., 14.' : '3., 9.'}, d ) ); vec2 c = floor( vObj.xz * 420. ) + floor( vObj.y * 420. ); normal = normalize( normal + ( vec3( kh( c ), kh( c + 3.7 ), kh( c + 8.1 ) ) - .5 ) * k ); }` : ''),
       glow: '{ float fl = 1. - abs( dot( normal, normalize( vViewPosition ) ) ); diffuseColor.rgb *= mix( vec3( 1.14 ), vec3( .6, .56, .66 ), fl * fl ); }' }); // metallic paint: bright where it faces you, deep where it turns away
-    this.glassMat = light(new THREE.MeshStandardMaterial({ color: '#0a0d10', roughness: 0.04, metalness: 0, transparent: true, opacity: 0.72, depthWrite: false, envMapIntensity: 1.25 }), { ...kit, uniforms: { ...carLamp, ...hurt }, vert: `${CRUSH.vert} attribute float clear; varying float vClear; varying vec3 vObj, vObjN;`, vertMain: `vClear = clear; vObj = position; vObjN = normal; ${CRUSH.main}`,
+    this.glassMat = light(new THREE.MeshStandardMaterial({ color: '#0a0d10', roughness: 0.04, metalness: 0, transparent: true, opacity: player || studio ? 0.26 : 0.6, depthWrite: false, envMapIntensity: 1.25 }), { ...kit, uniforms: { ...carLamp, ...hurt }, vert: `${CRUSH.vert} attribute float clear; varying float vClear; varying vec3 vObj, vObjN;`, vertMain: `vClear = clear; vObj = position; vObjN = normal; ${CRUSH.main}`,
       // Broken glass: a web of cracks first; then gone, but for splinters left in the frame
       frag: `varying float vClear, vDent; varying vec3 vObj, vObjN; uniform vec4 uGlass; float vCrack = 0.;
         vec3 shards( vec2 p ) { vec2 g = floor( p ), f = fract( p ); float a = 9., b = 9., id = 0.; for ( int y = -1; y <= 1; y ++ ) for ( int x = -1; x <= 1; x ++ ) { vec2 o = vec2( x, y ), q = o + vec2( kh( g + o ), kh( g + o + 17.3 ) ) - f; float d = dot( q, q ); if ( d < a ) { b = a; a = d; id = kh( g + o + 5.1 ); } else b = min( b, d ); } return vec3( sqrt( b ) - sqrt( a ), id, 0. ); }`,
@@ -100,6 +122,10 @@ export class CarModel {
     const proxy = shadow && q.shadow > 0 && !studio && p.far && p.wheelFar; this.castMat = proxy ? new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }) : null; if (proxy) this.mats.push(this.castMat);
 
     this.near = this.build(p.body, !proxy); this.body.add(this.near); if (proxy) this.body.add(this.caster(p.far));
+    // Inside: the player's car has a full cabin and a wheel that turns; the others have seats, seen through darker glass
+    const cabin = player || studio ? p.inside : p.seats; this.roof = 1.2; if (cabin) { this.cabin = this.build(cabin, false); this.near.add(this.cabin); const box = new THREE.Box3().setFromObject(this.cabin); this.roof = box.max.y; }
+    if (player && p.body.paint) { this.lining = new THREE.Mesh(p.body.paint, light(new THREE.MeshStandardMaterial({ color: '#15161a', roughness: 0.95, side: THREE.BackSide, transparent: true }), { ...kit, vert: 'varying vec3 vObj;', vertMain: 'vObj = position;', frag: 'varying vec3 vObj;', color: `diffuseColor.a = mix( 1., .3, smoothstep( ${(S.wheel[2] - 0.35).toFixed(2)}, ${(S.wheel[2] - 0.05).toFixed(2)}, vObj.z ) );` })); this.lining.renderOrder = 3; this.lining.visible = false; this.mats.push(this.lining.material); this.near.add(this.lining); } // the roof and pillars from the driver's seat
+    if ((player || studio) && p.steer && S.wheel) { const lean = new THREE.Group(); this.wheelSpin = new THREE.Group(); lean.position.fromArray(S.wheel); lean.rotation.x = 0.4; this.wheelSpin.add(this.build(p.steer, false)); lean.add(this.wheelSpin); this.near.add(lean); }
     this.far = p.far ? this.build(p.far, false) : null;
     if (this.far) { this.far.visible = false; this.body.add(this.far); }
     this.wheels = [];
@@ -149,7 +175,7 @@ export class CarModel {
     const v = c.speed || 0, h = c.h ?? 0, turn = this.lastH == null ? 0 : Math.atan2(Math.sin(h - this.lastH), Math.cos(h - this.lastH)) / Math.max(dt, 0.001);
     const k = 1 - Math.exp(-14 * dt), lim = (x, m) => Math.max(-m, Math.min(m, x));
     this.ax += (lim((v - this.lastV) / Math.max(dt, 0.001), 40) - this.ax) * k; this.ay += (lim(v * turn, 34) - this.ay) * k; this.lastV = v; this.lastH = h;
-    const rough = c.offroad && Math.abs(v) > 5 ? 1 : 0.12, bump = Math.min(1, Math.abs(v) / 30) * rough * (Math.random() - 0.5);
+    const rough = c.offroad && Math.abs(v) > 5 ? 1 : 0.12 + 1.1 * (c.airT ? 0 : c.loose || 0), bump = Math.min(1, Math.abs(v) / 30) * rough * (Math.random() - 0.5);
     const spring = (x, vel, target, w, z) => vel + (w * w * (target - x) - 2 * z * w * vel) * dt;
     const n = dt > 0.02 ? 2 : 1; dt /= n;
     for (let i = 0; i < n; i++) {
