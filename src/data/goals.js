@@ -17,7 +17,7 @@ export const STORY_GOALS = [
   [g('passes', 2), g('smash', 3), g('air', 0.8)],
   [g('hits', 3, 90), g('speed', 61.12, 90), g('flawless', 3, 110)],
   [g('gates', 3, 100), g('escape', 1, 120), g('stations', 1, 100)],
-  [g('slide', 900, 120), g('tidy', 35, 120), g('faster', 1, 120)],
+  [g('drift', 2500, 120), g('tidy', 35, 120), g('faster', 1, 120)],
   [g('speed', 62.5, 130), g('lead', 20, 140), g('nitro', 3, 120)],
   [g('billboards', 2, 130), g('passes', 2, 140), g('escape', 1, 150)],
   [g('smash', 6, 150), g('hits', 4, 150), g('gates', 4, 170)],

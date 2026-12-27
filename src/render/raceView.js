@@ -37,7 +37,7 @@ export class RaceView {
       const m = new CarModel(files.cars[c.spec.body || c.spec.id], c.spec, c.paint, q, { lamps: this.look.lampPow > 0, player: c.isPlayer, stripe: c.cop ? '#eef2f8' : null });
       m.root.rotation.order = 'YXZ'; m.headOn = night ? 1.1 : 0.7; if (c.cop) this.lightBar(m); this.scene.add(m.root); return m;
     });
-    this.aim = new THREE.Vector3(); this.guide = new Guide(this); this.pickups = race.pickups ? new PickupView(this) : null;
+    this.aim = new THREE.Vector3(); this.quat = new THREE.Quaternion(); this.guide = new Guide(this); this.pickups = race.pickups ? new PickupView(this) : null;
   }
 
   // Red and blue lamps across a police car's roof
@@ -95,7 +95,7 @@ export class RaceView {
     const k = player.spec.shape, sin = Math.sin(player.h), cos = Math.cos(player.h);
     shared.uHead.value.set(player.x + sin * (k.wheelZ[0] + 0.75), player.y + 0.68, player.z + cos * (k.wheelZ[0] + 0.75));
     shared.uHeadDir.value.set(sin, player.grade - 0.035 + this.models[cars.indexOf(player)].pitch * 1.5, cos).normalize();
-    this.chase(player, dt); if (this.shot) this.film(dt);
+    this.chase(player, dt); if (this.shot) this.shot.jump ? this.fly(dt) : this.film(dt);
     this.guide.update(dt); this.pickups?.update(dt); this.things?.update(dt); this.fx.update(dt); this.fx.lights(cars, this.camera, this.models);
     this.people?.update(dt, this.camera, cars);
     this.world.update(dt, this.camera, { x: player.vx, z: player.vz });
@@ -103,7 +103,7 @@ export class RaceView {
 
   // Upright, or rolling over: the body turns about its middle and is lifted so its lowest corner touches the road
   pose(m, c) {
-    const r = c.roll || 0, half = 0.62, wide = 0.94, g = m.root, rock = c.wob > 0 && !r ? Math.sin(this.t * 21) * Math.min(1, c.wob * 1.6) * 0.11 * (0.4 + c.shaken) : 0; g.rotation.set(-Math.atan(c.grade + c.tilt), c.h, r + rock);
+    const r = c.roll || 0, half = 0.62, wide = 0.94, g = m.root, rock = c.wob > 0 && !r ? Math.sin(this.t * 21) * Math.min(1, c.wob * 1.6) * 0.11 * (0.4 + c.shaken) : 0; g.rotation.set(-Math.atan(c.grade + c.tilt), c.h, r + rock + (this.shot?.jump && this.shot.car === c ? this.shot.side * (this.shot.roll || 0) * 0.17 : 0));
     if (m.blob) { m.blob.visible = !r; m.blob.position.y = 0.035 - (c.airT ? c.hop : 0); } g.visible = !c.parked && !(c.ghost > 0 && Math.sin(this.t * 34) > 0.35); // blinks when it is put back on its wheels
     if (!r) return g.position.set(c.x, c.y, c.z);
     const lift = c.air + wide * Math.abs(Math.sin(r)) + half * Math.abs(Math.cos(r)); // the middle of the car above the road
@@ -112,7 +112,18 @@ export class RaceView {
 
   // Slow-motion shot of a rival going over, from low down on the far side, moving along with it
   tipShot(car, dir) { this.shot = { car, dir, t: 0 }; this.cut = true; }
-  endShot() { if (!this.shot) return; this.shot = null; this.cut = true; this.distS = null; this.camera.fov = RIG[this.mode][4]; this.camera.updateProjectionMatrix(); }
+  // Off a ramp: from behind the car, round to its side low over the road, and back behind it before it lands. No cuts,
+  // except from the driver's seat, where there is no way round
+  jumpShot(car, time) { this.shot = { car, time, t: 0, jump: true, side: car.lat - car.mid < 0 ? 1 : -1, fov: this.camera.fov, seat: this.lastMode === 'bonnet' }; if (this.shot.seat) this.cut = true; }
+  fly(dt) {
+    const S = this.shot, c = S.car, cam = this.camera, u = Math.min(1, c.airT ? c.airT / S.time : 1), soft = (x) => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); }; S.t += dt; S.roll = Math.sin(Math.PI * u);
+    if (S.seat && u > 0.84) { if (!S.back) { S.back = this.cut = true; cam.fov = S.fov; cam.updateProjectionMatrix(); } return; } // in the seat again in time to see the landing
+    const w = S.seat ? 1 : soft(u / 0.38) * (1 - soft((u - 0.58) / 0.4)), ang = this.camH + S.side * (S.seat ? 1.2 + u * 0.9 : 2.05 * w), road = c.y - c.hop;
+    const far = lerp(Math.hypot(cam.position.x - c.x, cam.position.z - c.z), this.portrait ? 8.8 : 5.6, w), y = lerp(cam.position.y, road + 0.8 + c.hop * 0.3, w), from = this.quat.copy(cam.quaternion);
+    cam.position.set(c.x - Math.sin(ang) * far, y, c.z - Math.cos(ang) * far); cam.up.set(0, 1, 0); cam.lookAt(c.x, c.y + 0.55, c.z); cam.quaternion.copy(from.slerp(cam.quaternion, 1 - (1 - w) ** 3)); // it turns to the car sooner than it moves, so the car stays in the picture
+    cam.fov = lerp(S.fov, this.portrait ? 62 : 48, w); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+  }
+  endShot() { if (!this.shot) return; if (this.shot.jump && (!this.shot.seat || this.shot.back)) { this.shot = null; return; } this.shot = null; this.cut = true; this.distS = null; this.camera.fov = RIG[this.mode][4]; this.camera.updateProjectionMatrix(); }
   film(dt) {
     const S = this.shot, c = S.car, T = this.race.track, cam = this.camera; S.t += dt; const k = Math.min(1, S.t / 1.2), r = T.route(c.s, c.side), rel = c.lat - c.mid;
     const ahead = 9.5 - k * 3, room = 9.4, away = Math.max(-room, Math.min(room, rel + S.dir * (5.2 - k)));
@@ -168,6 +179,8 @@ export class RaceView {
     if (c.scrape > 0) this.fx.sparks(c.x + cos * -Math.sign(c.lat - c.mid) * 0.9, c.y, c.z - sin * -Math.sign(c.lat - c.mid) * 0.9, c.vx, c.vz, 2);
   }
 
+  // Off the end of a ramp: the body lifts on its springs and leaves dust behind
+  launch(c) { const m = this.models[this.race.cars.indexOf(c)]; m.vh += 0.8; for (let i = 0; i < 6; i++) this.fx.dust(c.x, c.y - 0.2, c.z, c.vx * 0.4, c.vz * 0.4); }
   // Back on the ground after a jump: the car sinks on its springs and kicks up dust
   land(c, force) {
     const m = this.models[this.race.cars.indexOf(c)]; m.vh -= Math.min(1.6, force * 0.16); m.vp += force * 0.05;

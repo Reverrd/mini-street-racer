@@ -1,7 +1,7 @@
 // Jumps and police: ramps throw cars and set them down on the road, police press but can be beaten, and stopping gets you caught.
 import { Race, autopilot } from '../src/game/race.js';
 import { WALL } from '../src/game/track.js';
-import { RAMP } from '../src/game/ramps.js';
+import { RAMP, flightTime } from '../src/game/ramps.js';
 import { TRACKS, mirrored, trackById } from '../src/data/tracks.js';
 import { LEVELS, levelSetup } from '../src/data/story.js';
 let failed = 0; const check = (ok, msg) => { if (!ok && failed++ < 14) console.log('  FAIL', msg); };
@@ -14,8 +14,9 @@ for (const def of [...TRACKS, ...TRACKS.map(mirrored)]) {
   for (const q of ramps) {
     const T = mk().track; for (const f of T.forks) check(q.s0 > f.s1 + 10 || q.s1 + 70 < f.s0, `${def.name} ramp ${q.k} is too close to a split`); check(q.s0 > 100 && q.s1 < T.length - 60, 'ramp too close to the start');
     for (const v of [12, 30, 48, 70]) { // straight over it, hands off the wheel
-      const r = mk(), p = put(r, q.s0 - 3, q.lat, v); let high = 0, air = 0, wall = 0; for (let i = 0; i < 200; i++) { r.step(1 / 60, idle); high = Math.max(high, p.hop); for (const e of r.events) { if (e.type === 'land') air = Math.max(air, e.air); if (e.type === 'wall') wall++; } r.events.length = 0; check(Math.abs(p.lat) <= WALL && p.hop >= 0 && Number.isFinite(p.x + p.y + p.z), 'jump stays inside the road'); }
-      check(p.hop === 0 && !p.airT, `${def.name} ramp ${q.k} at ${v}: came down`); check(v < 30 || air > 0.7, `${def.name} ramp ${q.k} at ${v}: only ${air.toFixed(2)} s of air`); check(air < 2.2 && high < 6, `${def.name} ramp ${q.k} at ${v}: too high (${high.toFixed(1)} m)`); if (v === 48) notes.push(`${air.toFixed(1)}s ${high.toFixed(1)}m`);
+      const r = mk(), p = put(r, q.s0 - 3, q.lat, v); let high = 0, air = 0, wall = 0, guess = null; for (let i = 0; i < 200; i++) { r.step(1 / 60, idle); high = Math.max(high, p.hop); for (const e of r.events) { if (e.type === 'launch') guess = flightTime(p); if (e.type === 'land') air = Math.max(air, e.air); if (e.type === 'wall') wall++; } r.events.length = 0; check(Math.abs(p.lat) <= WALL && p.hop >= 0 && Number.isFinite(p.x + p.y + p.z), 'jump stays inside the road'); }
+      check(p.hop === 0 && !p.airT, `${def.name} ramp ${q.k} at ${v}: came down`); check(guess == null || Math.abs(guess - air) < 0.08, `${def.name} ramp ${q.k} at ${v}: the slow-motion shot expects ${guess?.toFixed(2)} s in the air, it was ${air.toFixed(2)}`); // it must be back behind the car before it lands
+      check(v < 30 || air > 0.7, `${def.name} ramp ${q.k} at ${v}: only ${air.toFixed(2)} s of air`); check(air < 2.2 && high < 6, `${def.name} ramp ${q.k} at ${v}: too high (${high.toFixed(1)} m)`); if (v === 48) notes.push(`${air.toFixed(1)}s ${high.toFixed(1)}m`);
     }
     for (const side of [-1, 1]) { // into its side, and into its back: pushed off, never stuck or lifted
       const r = mk(), p = put(r, q.s0 + 2, q.lat + side * (RAMP.half + 2.5), 25, -side * 0.35); let jump = 0; for (let i = 0; i < 150; i++) { const was = p.hop; r.step(1 / 60, { ...idle, throttle: 1 }); jump = Math.max(jump, p.hop - was); r.events.length = 0; } check(jump < 0.7, `${def.name}: lifted ${jump.toFixed(1)} m by a ramp's side`); check(p.progress > q.s1, `${def.name}: stuck at a ramp's side`);

@@ -31,7 +31,7 @@ export const before = [
   { at: 80, cars: { you: [3, -2, 0], Hush: [-3, 1, 0] }, cast: { sister: [-1.2, 2, 'you'], you: [1, 1.6, 'sister'], marlo: [1.6, 0, 'sister'] }, beats: [
     wide(3.4, { cam: [-8, 12, 2.6], to: [-6, 10, 2.2], look: [0, 0, 1], text: 'Fog Pass, 01:15' }),
     ['you', 'Nice night for it.', 'two', 'warm', 'sister:cold'], ['sister', '…', 'close', 'cold', 'you:awkward'], ['you', 'Right.', 'over', 'awkward'], ['marlo', 'That’s Hush. Doesn’t say much. Up here they only respect a car going sideways.', 'close', 'warm>amused>determined', 'you:amused'],
-    ['marlo', 'So: top two, and 6,000 drift points. Slide long, slide often. It fills your boost too.', 'over', 'determined>excited>warm'], ['sister', 'Watch the edge.', 'close', 'tense', 'you:worried!'] ] },
+    ['marlo', 'So: finish top two. Slide through the bends if you fancy it. It fills your boost too.', 'over', 'determined>excited>warm'], ['sister', 'Watch the edge.', 'close', 'tense', 'you:worried!'] ] },
   { at: 80, cars: { you: [3, -2, 0], Mesa: [-3, 0, 0] }, cast: { dust: [-1.2, 1.6, 'you'], you: [0.9, 1.7, 'dust'], marlo: [1.7, 0.2, 'you'] }, beats: [
     { t: 3.8, cam: [6, 12, 0.5], to: [5, 10, 0.8], look: [-1, -4, 0.9], drive: { Mesa: [[-3, -60], [-3, 0]] }, hide: ['dust'], text: 'Dry Lake, 04:40' },
     ['dust', 'Out here there’s no traffic and no excuses. Just the clock and me.', 'two', 'proud>cold'], ['you', 'Who’s the clock for?', 'close', 'curious'],

@@ -9,6 +9,7 @@ import { audio, MENU_MUSIC } from './core/audio.js';
 import { Gearbox } from './core/gearbox.js';
 import { Input } from './core/input.js';
 import { Race, autopilot, formatTime } from './game/race.js';
+import { flightTime } from './game/ramps.js';
 import { carById } from './data/cars.js';
 import { trackById } from './data/tracks.js';
 import { LEVELS, DIFFICULTY, QUICK_RIVALS, PEOPLE, HEROES, levelSetup, describeNeed } from './data/story.js';
@@ -241,13 +242,21 @@ function checkOrientation() {
 
 // Slow motion while a rival rolls over. The race itself slows down, so the shot costs no time, and
 // the car steers itself until the view is back behind it.
-const SHOT = 3.3; let shot = null, lastShot = -99;
-function stopShot() { if (shot) { shot = null; view?.endShot(); } $('#hud').classList.remove('cine'); }
+const SHOT = 3.3, JUMP = 0.38; let shot = null, lastShot = -99;
+function stopShot() { if (shot) { if (shot.jump) audio.muffle(0, 0.2); shot = null; view?.endShot(); } $('#hud').classList.remove('cine'); }
+// Off a ramp: the car hangs in the air at about a third of the speed while the camera swings round beside it, and
+// time is nearly back to normal when it lands
+function takeOff(car) {
+  audio.gear(false); view.launch(car); const time = flightTime(car); if (!save.settings.slowmo || calm.matches || screen !== 'race' || shot || lesson || time < 0.8) return;
+  shot = { t: 0, jump: time, car }; slowed = 0; view.jumpShot(car, time); audio.muffle(800, 0.06); audio.transition(); $('#hud').classList.add('cine');
+}
+function hang(car, time) { const u = car.airT / time, a = Math.min(1, u / 0.08), b = Math.max(0, (u - 0.8) / 0.2); return 1 + (JUMP - 1) * a + (0.85 - JUMP) * Math.min(1, b); }
 // Half a second of slow motion for the biggest moments, seen from where you are
 function linger(sec) { if (!save.settings.slowmo || calm.matches || shot || slowed > 0 || race.time - lastSlow < 7) return; slowed = sec; lastSlow = race.time; audio.muffle(700, 0.05); }
 function pace(dt) {
   if (!shot && slowed > 0) { slowed -= dt; if (slowed <= 0) audio.muffle(0, 0.2); return dt * 0.34; }
   if (!shot) return dt;
+  if (shot.jump) { if ((shot.t += dt) > 6) stopShot(); return shot ? dt * hang(shot.car, shot.jump) : dt; }
   if ((shot.t += dt) >= SHOT) { stopShot(); return dt; }
   return dt * (shot.t < 1.7 ? 0.3 : 0.58); // the roll itself slowest, then the landing
 }
@@ -290,8 +299,8 @@ function handleEvents() {
       case 'goalLost': hud.toast({ small: true, kick: 'Objective missed', title: saying(e.goal), kind: 'lost' }); break;
       case 'glass': { const near = 1 - Math.hypot(e.car.x - race.player.x, e.car.z - race.player.z) / 70; if (near <= 0) break; view.glass(e.car, e.pane, e.gone); audio.glass(near * (e.gone ? 1 : 0.45)); break; }
       case 'rock': audio.hit(12); view.bits(e.car, 4 + e.k * 4, Math.sign(e.car.lat - race.player.lat) * -1); view.kick(0.25); view.wallHit(e.car, 7); if (!shot) hud.say(e.k > 0.55 ? 'Nearly over. Hit it again' : 'It’s rocking. Hit it again', false, 1.3); break;
-      case 'launch': audio.gear(false); break;
-      case 'land': audio.land(e.force); view.land(e.car, e.force); buzz(e.force * 1.5); if (e.air > 0.8 && !lesson && !shot) hud.say(`${e.air.toFixed(1)} s in the air`, false, 1.2); break;
+      case 'launch': takeOff(e.car); break;
+      case 'land': if (shot?.jump) { stopShot(); view.punch(0.6); } audio.land(e.force); view.land(e.car, e.force); buzz(e.force * 1.5); if (e.air > 0.8 && !lesson && !shot) hud.say(`${e.air.toFixed(1)} s in the air`, false, 1.2); break;
       case 'police': hud.say(race.need.place ? 'Police! Don’t let them stop you' : 'Here they come', false, 2.6); audio.deny(); break;
       case 'busted': stopShot(); audio.siren(0); hud.shout('Busted'); input.enabled = false; finishing = 2.6; audio.lose(); audio.playMusic(null); break;
       case 'flip': audio.hit(18); view.bits(e.car, 9); view.kick(0.5); buzz(12); hud.say(e.blast ? 'Police caught in the blast' : `${e.car.name} rolled over. Boost +25%`, false, 2.4); if (save.settings.slowmo && !calm.matches && screen === 'race' && !shot && race.time - lastShot > 8) { shot = { t: 0 }; lastShot = race.time; view.tipShot(e.car, e.dir); $('#hud').classList.add('cine'); } break;
@@ -518,7 +527,7 @@ function tick(dt, ms = 16, show = true) {
     cut.update(dt); if (cut.done) sceneOver(); if (show) draw(view.scene, view.camera, view.frameInfo());
   } else if (race && view && screen !== 'loading') {
     if (!paused) {
-      dt = pace(dt); const controls = screen === 'taught' || shot ? autopilot(race.player, race.track, shot ? 0.9 : 0.5) : dbg?.bot ? autopilot(race.player, race.track, dbg.bot) : input.read(save.settings);
+      dt = pace(dt); const film = shot && !shot.jump, controls = screen === 'taught' || film ? autopilot(race.player, race.track, film ? 0.9 : 0.5) : dbg?.bot ? autopilot(race.player, race.track, dbg.bot) : input.read(save.settings);
       const n = Math.ceil(dt / 0.0125);
       for (let i = 0; i < n; i++) { race.step(dt / n, controls); controls.fire = controls.swap = false; }
       milestones(dt); handleEvents();

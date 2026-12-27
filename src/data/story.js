@@ -41,7 +41,7 @@ export const LEVELS = [
     rivals: [],
   },
   {
-    night: 0, track: 'pass', title: 'Quiet roads', clock: '01:15', reward: 1600, need: { place: 2, drift: 6000 }, ease: 0.35,
+    night: 0, track: 'pass', title: 'Quiet roads', clock: '01:15', reward: 1600, need: { place: 2 }, ease: 0.35,
     win: ['sister', 'Good lines. Someone called the police on you tonight. Someone who races.'],
     rivals: [['Odds', 'wren', '#f4f1ea', 0.845], ['Fern', 'pip', '#6fc36a', 0.875], ['Lantern', 'yokai', '#ff9a3c', 0.835], ['Hush', 'wren', '#5b7f8c', 0.905]],
   },

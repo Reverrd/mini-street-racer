@@ -6,6 +6,9 @@ const GRAVITY = 16, CURVE = 1.6, KICK = 8.5; // curve: how the slope steepens. k
 export const rampsFor = (track, def) => (def.ramps || []).map((r, k) => { const s0 = Math.round((r.at * track.length) / track.step) * track.step; return { k, s0, s1: s0 + RAMP.len, lat: r.lat }; });
 export const rampHeight = (t) => RAMP.high * t ** CURVE;
 
+// Seconds from leaving the end of a ramp to touching the road again
+export const flightTime = (c) => (c.vy + Math.sqrt(c.vy * c.vy + 2 * GRAVITY * Math.max(0, c.hop))) / GRAVITY;
+
 // Moves a car up a ramp, through the air and back down. ds: metres moved this step. Returns 'hit' if it ran into the side or the back.
 export function fly(c, ramps, ds, dt, emit) {
   let r = null; if (!c.side) for (const q of ramps) if (c.s >= q.s0 && c.s < q.s1 && Math.abs(c.lat - q.lat) < RAMP.half) r = q;

@@ -69,7 +69,7 @@ To play the story from the first race, open **Story mode** and press **Start the
 
 ## Ramps, police and people
 
-Hit a ramp fast and straight for a long jump, which fills your boost. In some story races, and in quick play if you switch **Police** on, police cars join and try to box you in: if they hold you nearly still, the Busted bar fills. People line the road and jump clear of it in time; nobody can be hit.
+Hit a ramp fast and straight for a long jump, which fills your boost. Big jumps play in slow motion from the side; **Settings** can switch that off. In some story races, and in quick play if you switch **Police** on, police cars join and try to box you in: if they hold you nearly still, the Busted bar fills. People line the road and jump clear of it in time; nobody can be hit.
 
 ## Story scenes
 

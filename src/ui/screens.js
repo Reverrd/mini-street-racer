@@ -202,7 +202,7 @@ export const settings = ({ confirm, note }) => {
     <div class="row"><label>Camera shake</label>${seg('shake', [[false, 'Off'], [true, 'On']], s.shake)}</div>
     <div class="row"><label>Story scenes</label>${seg('scenes', [[false, 'Off'], [true, 'On']], s.scenes)}</div>
     <div class="row"><label>You are</label>${seg('hero', [['driverA', 'Him'], ['driverB', 'Her']], save.hero || HEROES[0])}</div>
-    <div class="row"><label>Slow-motion crashes</label>${seg('slowmo', [[false, 'Off'], [true, 'On']], s.slowmo)}</div>
+    <div class="row"><label>Slow-motion crashes and jumps</label>${seg('slowmo', [[false, 'Off'], [true, 'On']], s.slowmo)}</div>
     <div class="row"><label>Saved progress</label>${confirm ? '<div class="seg"><button data-act="reset-yes" class="danger">Erase everything</button><button data-act="reset-no">Keep it</button></div>' : '<div class="seg"><button data-act="reset">Reset progress</button></div>'}</div>
     <div class="row"><label>Play without internet</label><span class="state">${offline.ready ? 'Ready on this device' : 'Not saved yet'}</span></div>
     ${storageOk ? '' : '<p class="hint">This browser is blocking storage, so progress will be lost when you close the tab.</p>'}
