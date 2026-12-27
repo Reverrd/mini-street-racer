@@ -2,7 +2,7 @@
 // The voice model is Chatterbox (MIT, by Resemble AI): it copies a voice from ten seconds of sound and has a dial for how
 // strongly it acts. Each sentence is spoken in the mood src/data/scenes.js gives it, then joined with the pauses a person
 // would leave. Whisper listens to every take, and the take with the right words wins.
-//   node tools/record_acting.mjs --models DIR --modules DIR --refs DIR --ffmpeg PATH [--out DIR] [--only marlo] [--match words] [--redo] [--list]
+//   node tools/record_acting.mjs --models DIR --modules DIR --refs DIR --ffmpeg PATH [--out DIR] [--only marlo] [--match words] [--redo] [--list] [--threads 3] [--seed 1 for different takes]
 //   --models   a folder holding onnx-community/chatterbox-multilingual-ONNX and onnx-community/whisper-base_timestamped
 //   --modules  a package.json next to a node_modules with onnxruntime-node and @huggingface/transformers (not game dependencies)
 //   --refs     one <character>.wav each: ten seconds of the voice to copy (made with Kokoro, see make_voices.py)
@@ -22,13 +22,13 @@ const SOUND = {
 // Everyone feels things in their own size: [strength, speed]
 const OWN = { driverA: [1, 1], driverB: [1, 1], marlo: [1.1, 1.02], dock: [1.1, 1], static: [1.15, 1.04], sister: [0.75, 0.96], dust: [0.95, 0.97], rourke: [0.9, 0.95], vesper: [0.75, 0.96], vesperFace: [0.95, 0.95] };
 
-let lines = allLines(HEROES); if (arg('only')) lines = lines.filter((l) => l.who === arg('only')); if (arg('match')) lines = lines.filter((l) => l.text.includes(arg('match')));
+let lines = allLines(HEROES); if (arg('only')) lines = lines.filter((l) => l.who === arg('only')); if (arg('match')) lines = lines.filter((l) => arg('match').split('|').some((m) => l.text.includes(m)));
 const voicesDir = path.join(OUT, 'voices'); fs.mkdirSync(voicesDir, { recursive: true }); const logFile = path.join(OUT, 'takes.json'), log = fs.existsSync(logFile) ? JSON.parse(fs.readFileSync(logFile)) : {};
 if (arg('list')) { for (const l of lines) console.log(l.who, '|', l.mood, '|', l.text); process.exit(); }
 
 const req = createRequire(path.resolve(arg('modules'))), ort = req('onnxruntime-node'), hf = req('@huggingface/transformers'); hf.env.allowRemoteModels = false; hf.env.localModelPath = path.resolve(MODELS);
-const DIR = 'onnx-community/chatterbox-multilingual-ONNX', open = (n, o = {}) => ort.InferenceSession.create(path.join(MODELS, DIR, 'onnx', n + '.onnx'), { graphOptimizationLevel: 'all', logSeverityLevel: 3, intraOpNumThreads: 3, ...o });
-const [encoder, embed, lm, decoder, tok, hear] = await Promise.all([open('speech_encoder'), open('embed_tokens'), open('language_model_q4.compat'), open('conditional_decoder', { executionMode: 'parallel', interOpNumThreads: 2 }), hf.AutoTokenizer.from_pretrained(DIR), hf.pipeline('automatic-speech-recognition', 'onnx-community/whisper-base_timestamped', { dtype: 'q8' }).catch(() => hf.pipeline('automatic-speech-recognition', 'onnx-community/whisper-base_timestamped'))]);
+const DIR = 'onnx-community/chatterbox-multilingual-ONNX', open = (n, o = {}) => ort.InferenceSession.create(path.join(MODELS, DIR, 'onnx', n + '.onnx'), { graphOptimizationLevel: 'all', logSeverityLevel: 3, intraOpNumThreads: +arg('threads') || 3, ...o });
+const [encoder, embed, lm, decoder, tok, hear] = await Promise.all([open('speech_encoder'), open('embed_tokens'), open('language_model_q4.compat'), open('conditional_decoder', { executionMode: 'parallel', interOpNumThreads: 1 }), hf.AutoTokenizer.from_pretrained(DIR), hf.pipeline('automatic-speech-recognition', 'onnx-community/whisper-base_timestamped', { dtype: 'q8' }).catch(() => hf.pipeline('automatic-speech-recognition', 'onnx-community/whisper-base_timestamped'))]);
 const f32 = (v, d) => new ort.Tensor('float32', v, d), i64 = (v, d) => new ort.Tensor('int64', BigInt64Array.from(v, BigInt), d), START = 6561, STOP = 6562;
 const pcm = (file, rate = RATE) => { const b = execFileSync(FF, ['-loglevel', 'error', '-i', file, '-f', 'f32le', '-ac', '1', '-ar', String(rate), '-'], { maxBuffer: 1 << 28 }); return new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)); };
 const wav = (file, x) => { execFileSync(FF, ['-y', '-loglevel', 'error', '-f', 'f32le', '-ac', '1', '-ar', String(RATE), '-i', '-', file], { input: Buffer.from(x.buffer, x.byteOffset, x.byteLength) }); };
@@ -40,7 +40,7 @@ async function voice(who) {
 }
 let seed = 1; const rnd = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
 function pick(logits, seen, temp) {
-  const x = Float32Array.from(logits); for (const t of seen) x[t] = x[t] < 0 ? x[t] * 1.2 : x[t] / 1.2; let max = -Infinity, sum = 0; for (const v of x) if (v > max) max = v;
+  const x = Float32Array.from(logits); for (let i = START; i < x.length; i++) if (i !== STOP) x[i] = -Infinity; /* past the last real sound there is only “stop” */ for (const t of seen) x[t] = x[t] < 0 ? x[t] * 1.2 : x[t] / 1.2; let max = -Infinity, sum = 0; for (const v of x) if (v > max) max = v;
   for (let i = 0; i < x.length; i++) { const p = Math.exp((x[i] - max) / temp); x[i] = p < 0.05 ? 0 : p; sum += x[i]; } let r = rnd() * sum; for (let i = 0; i < x.length; i++) { r -= x[i]; if (r <= 0 && x[i] > 0) return i; } return STOP;
 }
 async function speak(text, v, strength, temp) {
@@ -69,7 +69,7 @@ for (const l of lines) {
   for (const r of runs) {
     const [strength, temp, speed, gain, pitch, rest] = SOUND[r.mood], want = plain(r.say).join(''); let best = null, tm = Date.now();
     for (let take = 0; take < 4; take++) {
-      seed = (take + 1) * 7919 + r.say.length * 31 + l.who.length; const x = trim(await speak(r.say, v, Math.min(1.4, strength * own[0]) * (take > 1 ? 0.75 : 1), temp * (take > 1 ? 0.85 : 1))); if (x.length < RATE * 0.2) continue;
+      seed = (+arg('seed') || 0) * 104729 + (take + 1) * 7919 + r.say.length * 31 + l.who.length; const x = trim(await speak(r.say, v, Math.min(1.4, strength * own[0]) * (take > 1 ? 0.75 : 1), temp * (take > 1 ? 0.85 : 1))); if (x.length < RATE * 0.2) continue;
       const got = plain(await heard(x)).join(''), wer = miss([...want], [...got]), secs = x.length / RATE, slow = Math.max(0, secs / (0.5 + r.say.length * 0.075) - 1.25), score = wer + slow; if (arg('verbose')) console.log('  take', take, r.mood, score.toFixed(2), secs.toFixed(1) + 's of sound', ((Date.now() - tm) / 1000).toFixed(0) + 's so far', got); if (!best || score < best.score) best = { x, score, wer, got }; if (score < 0.16) break;
     }
     if (!best) { worst = 9; break; } worst = Math.max(worst, best.score);
