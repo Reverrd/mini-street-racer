@@ -21,16 +21,18 @@ const get = (url, onBytes = () => {}) => new Promise((done, fail) => {
   r.on('error', (e) => { clearTimeout(stuck); fail(e); }); r.end();
 });
 let updater;
+// Left on the page as well as announced, for a page that is still starting and not listening yet
+const READY = "window.appUpdate = 'ready'; dispatchEvent(new Event('appupdate'))";
 let told = 0, seen = null, again;
 const tell = (code) => win?.webContents.executeJavaScript(code + '; 1').catch(() => {});
 // How far a download has got, for the menu. `stuck`: the connection dropped, and it will carry on by itself
 function progress(done, total, stuck = false) {
   seen = { done, total, stuck }; if (!stuck && done < total && Date.now() - told < 400) return;
-  told = Date.now(); tell(`dispatchEvent(new CustomEvent('appprogress', { detail: ${JSON.stringify(seen)} }))`);
+  told = Date.now(); tell(`window.appUpdate = ${JSON.stringify(seen)}; dispatchEvent(new CustomEvent('appprogress', { detail: window.appUpdate }))`);
 }
 async function lookForUpdate() {
   clearTimeout(again); const ready = await updater.check();
-  if (ready) { seen = null; tell("dispatchEvent(new Event('appupdate'))"); }
+  if (ready) { seen = null; tell(READY); }
   else if (updater.failed) { if (seen) progress(seen.done, seen.total, true); again = setTimeout(lookForUpdate, 60000); }
 }
 
@@ -44,7 +46,7 @@ function open() {
   win.on('closed', () => { win = null; });
   // The game counts as working once its menu is on screen
   win.webContents.on('did-finish-load', () => {
-    if (seen) progress(seen.done, seen.total, seen.stuck);
+    if (updater.ready) tell(READY); else if (seen) progress(seen.done, seen.total, seen.stuck);
     const w = win; let n = 0;
     const look = () => { if (w.isDestroyed() || ++n > 60) return; w.webContents.executeJavaScript("!!document.querySelector('#ui [data-act]') && !document.querySelector('#ui [data-act=reload]:only-of-type')").then((ok) => (ok ? updater.worked() : setTimeout(look, 1000))).catch(() => {}); };
     look();

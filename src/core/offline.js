@@ -6,8 +6,10 @@ export const offline = { ready: desktop, // the downloaded app has every file in
 export function startOffline() {
   // The Mac and Windows app fetches new versions itself, and says when one is ready
   if (desktop) {
-    addEventListener('appprogress', (e) => { const p = e.detail; if (offline.update || !(p?.total > 0)) return; offline.progress = p; offline.onprogress(); });
-    addEventListener('appupdate', () => { offline.update = true; offline.progress = null; offline.onchange('update'); });
+    const going = (p) => { if (offline.update || !(p?.total > 0)) return; offline.progress = p; offline.onprogress(); };
+    const ready = () => { offline.update = true; offline.progress = null; offline.onchange('update'); };
+    addEventListener('appprogress', (e) => going(e.detail)); addEventListener('appupdate', ready);
+    if (window.appUpdate === 'ready') ready(); else going(window.appUpdate); // said before this page was listening
     return;
   }
   const sw = navigator.serviceWorker;
