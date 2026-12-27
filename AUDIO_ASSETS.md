@@ -112,6 +112,10 @@ Each engine loop must hold **one steady speed**. The game speeds the recording u
 
 If your recording is at 4000, change the number to 4000. If you do not know it, guess: if the engine sounds too high, raise the number; too low, lower it.
 
+## Sounds for objectives, the pulse and pickups
+
+In `public/assets/audio/effects/`: `pulse-fire`, `pulse-hit`, `lock` (a new target), `checkpoint`, `objective`, `milestone`, `coin-pick` and `power-up`. Replace them like any other sound.
+
 ## If a file is missing or broken
 
 The game carries on, and only that sound is silent. The browser's console (right-click the page, Inspect, Console) shows a line starting `Sound skipped:` with the name of the file. Check the spelling, put the file back and refresh.
@@ -130,9 +134,12 @@ Several names can be joined with commas. Without `--only` it remakes **all** of 
 
 Every spoken line in the story scenes is a small file in `public/assets/audio/voices/`, named after the character and the words, for example `marlo-38292735.mp3`. If you change a line in `src/data/scenes.js`, it shows as subtitles only until you record it again. `npm test` lists any line without a recording.
 
-`tools/make_voices.py` records what is missing; how to run it is at the top of that file. It can use:
+There are three tools:
 
-- **Kokoro** (now in use): free, runs on this computer, Apache 2.0 licence, fine for any use.
-- **ElevenLabs**: needs your own account and key, kept in `.env.voices`, which is never published. Their free plan does not allow commercial use and asks for credit in the title; check their current terms before publishing.
+- `tools/record_acting.mjs` records lines with feeling, in the mood the scene gives each sentence. It uses **Chatterbox** (Resemble AI, MIT licence), which runs on this computer and needs no account. It is slow: about a minute a line on an older laptop.
+- `tools/make_voices.py` records plain lines with **Kokoro** (Apache 2.0, runs on this computer) or **ElevenLabs** (your own account and key, kept in `.env.voices`, which is never published; check their terms before publishing).
+- `tools/lip_times.mjs` finds when each word is said, so lips match. Run it after changing any recording.
+
+How to run each is at the top of its file.
 
 Players can set the loudness, or switch voices off, under Settings, **Voices**.

@@ -20,8 +20,12 @@ npm test         # whole races without a screen, plus sound, offline and split-r
 | Gas | W or up | Gas |
 | Brake, reverse | S or down | Brake |
 | Boost | Space, Shift or E | Boost |
+| Fire the pulse | F or Enter | Pulse |
+| Aim at another target | Q or Tab | |
 | Change camera | C | Camera button |
 | Pause / back on track | Esc or P / R | Pause button |
+
+**Game controller:** left stick steers, right trigger is gas, left trigger is brake, A boosts, X or RB fires, Y or LB changes target, Back is the camera, B puts you back on the track, Start pauses. The stick and A also work the menus.
 
 Brake while turning to start a drift, then hold the turn on the gas. Boost refills slowly as you drive, and much faster while drifting.
 
@@ -30,6 +34,22 @@ Brake while turning to start a drift, then hold the turn on the gas. Boost refil
 **Mouse steering:** choose Mouse under Settings or on the pause screen. Move the pointer left or right of the middle to steer. Left button is gas, right button is brake, wheel button is boost. The keys still work.
 
 **Tilt steering:** on a phone, choose Tilting in the same places, and allow motion access if asked. Turn the phone like a steering wheel. It needs the published (https) game: phones do not share the sensor with `npm run phone`.
+
+## Finding your way
+
+An arrow floats over the road before each bend, and the call at the top of the screen says which way and how far. Yellow is an easy bend, red means you are too fast for it: brake. Small chevrons mark the bend itself. Where the road splits, the arrow points at the open side.
+
+## Coins and power-ups
+
+Coins and glowing power-ups are scattered over the road, somewhere new every race and every lap. Each coin is worth 5 credits at the finish. Power-ups: **Full boost**, **Shield** (hits cannot hurt you), **Coin magnet**, **Double coins**, **Repair**, **Pulse charge**, and in police races one **Radio jammer**, which makes the police drop back. Only you can take them.
+
+## The pulse
+
+Your car fires a short pulse at things that break. A ring closes on what it is aimed at, and small yellow markers float over anything a job asks you to destroy. You have three shots, which come back by themselves, sooner while you slide. It also breaks a hole in a roadblock and makes a police car drop back. It never hits rivals.
+
+## Objectives, badges and driver level
+
+Every race has three objectives, such as speed, clean checkpoints or things to destroy. They pay credits in full the first time and a third after that. **My career** shows your driver level and 14 badges with three stars each. Stars unlock two prize cars, and driver level unlocks **Challenges** (eight one-off jobs) and upgrades in the garage. It is all saved on your device, and saves from older versions keep everything they had.
 
 ## Split roads and tip-overs
 

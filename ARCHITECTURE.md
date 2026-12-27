@@ -37,7 +37,9 @@ tests/           checks
 | `effects.js` | Smoke, dust, spray, sparks, tyre marks, lamp flares |
 | `raceView.js` | Joins a race to its world, cars and the three cameras |
 | `studio.js` | The garage behind the menus |
-| `post.js` | Contact shading, wet reflections, glow, motion blur, final colour |
+| `post.js` | Contact shading, wet reflections, glow, motion blur, boost streaks, colour grading |
+| `guide.js` | The arrow over the road, chevrons, target ring, pulse shots, checkpoint gates |
+| `pickups.js` | Coins, power-ups and the shield you see (`src/game/pickups.js` decides where they are) |
 
 Street lamps are not real light sources, which would be far too slow for forty lamps. Each stretch of road stores its three nearest lamps and works out only those. Reflections in the paint are captured from the finished track at up to eight places, while it loads.
 
@@ -59,6 +61,19 @@ Street lamps are not real light sources, which would be far too slow for forty l
 ## Story
 
 `src/data/story.js` holds the characters and the twelve races. `src/data/scenes.js` holds what is said and staged before and after each. Lines frame themselves: only opening shots name a camera position. `tests/scenes.js` lays a whole scene out as a contact sheet in the dev game.
+
+## Directions, objectives, pulse and pickups
+
+All in `src/game`, with no drawing, so tests can run them:
+
+- `route.js` works out the next bend, split or finish.
+- `run.js` counts what the player does in one race and judges its objectives. They are listed in `src/data/goals.js`, with challenges, badges, driver levels and upgrades. To add a kind of objective, add how it is measured to `run.js` and its words to `goals.js`.
+- `career.js` turns a finished race into credits, badges and prize cars in the save.
+- `pulse.js` aims and fires. `pickups.js` places coins and power-ups; what each one is lives in `src/data/powers.js`.
+
+## Acting
+
+`src/data/scenes.js` gives every line a mood for each sentence, and says how the listener takes it. `src/data/acting.js` says what a mood does to the face, eyes and body. `human.js` blends 28 face shapes and recorded movement from that, and `cutscene.js` picks the framing, light and camera for the mood, and cuts to the listener. Lips follow `src/data/lipTimes.js`, the time of every spoken word, made by `tools/lip_times.mjs`.
 
 ## Split roads
 

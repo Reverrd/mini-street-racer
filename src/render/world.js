@@ -241,7 +241,7 @@ export class World {
   road() {
     const L = this.look, W = ROAD_HALF, S = this.A.surface, q = this.q, city = this.kind === 'city';
     const m = this.mat(S.asphalt, { roughness: 1, color: '#b9b9bd', normalScale: new THREE.Vector2(0.8, 0.8) }, this.roadKit({
-      uniforms: { uLine: { value: new THREE.Color(L.line) } }, frag: 'uniform vec3 uLine; float wetness, painted;',
+      uniforms: { uLine: { value: new THREE.Color(L.line) } }, frag: 'uniform vec3 uLine; float wetness, painted, worn = 0.;',
       color: q.lite ? `{ vec2 r = vRoad; float ax = abs( r.x ), e = fwidth( r.x ) + .004, es = fwidth( r.y ) + .01, c = fract( r.y / 12. ) * 12.; diffuseColor.rgb *= mix( .74, 1.14, kn( r * vec2( .3, .05 ) ) );
         float edge = smoothstep( .085 + e, .085, abs( ax - 7.45 ) ), mid = smoothstep( .075 + e, .075, abs( ax - .17 ) ), dash = smoothstep( .07 + e, .07, abs( ax - 4. ) ) * smoothstep( 0., es, c ) * smoothstep( 3.6 + es, 3.6, c );
         diffuseColor.rgb = mix( diffuseColor.rgb, mix( uLine, ${city || this.kind === 'pass' ? 'vec3( .85, .55, .07 )' : 'uLine'}, mid ) * .8, max( edge, max( mid, dash ) ) * .85 ); wetness = uWet * .5; painted = 0.; diffuseColor.rgb *= mix( 1., .6, wetness ); }` : `{ float x = vRoad.x, s = vRoad.y, e = fwidth( x ) + .004, es = fwidth( s ) + .01; vec2 r = vRoad;
@@ -250,14 +250,15 @@ export class World {
         // repairs, sealed cracks, and the darker lines tyres leave
         vec2 cell = floor( r / vec2( 4., 11. ) ), f = fract( r / vec2( 4., 11. ) ); float patchy = step( .90, kh( cell + 2. ) ) * step( .08, f.x ) * step( f.x, .92 ) * step( .1, f.y ) * step( f.y, .3 + kh( cell ) * .6 ); diffuseColor.rgb *= 1. - .34 * patchy;
         float crack = abs( kn( r * vec2( .55, .16 ) + 7. ) - .5 ) + kn( r * 3. ) * .012; diffuseColor.rgb *= mix( 1., .42, ( 1. - smoothstep( .002, .006 + e * .1, crack ) ) * .7 * smoothstep( .60, .72, kn( r * vec2( .07, .03 ) + 3. ) ) );
-        float lane = abs( abs( mod( x + 8., 4. ) - 2. ) - .82 ); diffuseColor.rgb *= 1. - .16 * exp( -lane * lane * 9. );
+        float lane = abs( abs( mod( x + 8., 4. ) - 2. ) - .82 ); worn = exp( -lane * lane * 9. ) * smoothstep( .25, .6, kn( r * vec2( .5, .02 ) ) ); diffuseColor.rgb *= 1. - .2 * worn;
         // painted lines, worn unevenly
         float ax = abs( x ), edge = smoothstep( .085 + e, .085, abs( ax - 7.45 ) ), mid = smoothstep( .075 + e, .075, abs( ax - .17 ) ), dash = smoothstep( .07 + e, .07, abs( ax - 4. ) ) * smoothstep( 0., es, fract( s / 12. ) * 12. ) * smoothstep( 3.6 + es, 3.6, fract( s / 12. ) * 12. );
         painted = max( edge, max( mid, dash ) ) * smoothstep( .08, .5, kn( r * vec2( 7., 2.2 ) ) + .32 ); vec3 ink = mix( uLine, ${city || this.kind === 'pass' ? 'vec3( .85, .55, .07 )' : 'uLine'}, mid );
         diffuseColor.rgb = mix( diffuseColor.rgb, ink * ( .62 + .3 * texture2D( map, vMapUv ).g ), painted * .9 );
         float puddle = kn( r * vec2( .26, .085 ) + 31. ) * .65 + kn( r * vec2( .9, .3 ) ) * .35; wetness = uWet * smoothstep( .36, .62, puddle + smoothstep( 6.4, 7.9, ax ) * .16 - patchy * .1 ); wetness = max( wetness, uWet * .42 );
         diffuseColor.rgb *= mix( 1., .42, wetness ); }`,
-      surface: 'roughnessFactor = mix( clamp( roughnessFactor * 1.02, .55, 1. ), .5, painted * .6 ); roughnessFactor = mix( roughnessFactor, .07, wetness );',
+      surface: 'roughnessFactor = mix( clamp( roughnessFactor * 1.02, .55, 1. ), .5, painted * .6 ); roughnessFactor = mix( roughnessFactor, .07, wetness ); roughnessFactor *= 1. - .3 * worn * ( 1. - wetness );', // where tyres run, the stone is polished and catches the light
+      ...(!q.lite && L.head >= 1.5 && { glow: `{ vec2 k = vec2( min( abs( abs( vRoad.x ) - 4. ), abs( vRoad.x ) ) , ( fract( ( vRoad.y - 1.8 ) / 12. ) - .5 ) * 12. ); float d = length( cameraPosition - vWorld ), eye = smoothstep( .075, .045, abs( k.x ) ) * smoothstep( .09, .05, abs( k.y ) ) * smoothstep( 95., 20., d ); totalEmissiveRadiance += ( abs( vRoad.x ) < 1. ? vec3( 1., .72, .3 ) : vec3( .9, .95, 1. ) ) * eye * 2.6; }` }), // cat’s eyes between the dashes
       normal: 'normal = normalize( mix( normal, normalize( vNormal ), smoothstep( .2, .95, wetness ) ) );',
       end: q.ssr && L.wet > 0.3 ? 'gl_FragColor.a = 1. - clamp( wetness, 0., 1. );' : '' }));
     for (const fork of [null, ...this.track.forks]) { const surf = new THREE.Mesh(this.strip([[-W, -0.02], [-W / 2, 0.02], [0, 0.04], [W / 2, 0.02], [W, -0.02]], { u: 'lat', fork }), m); surf.receiveShadow = true; this.scene.add(surf); }

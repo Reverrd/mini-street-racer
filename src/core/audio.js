@@ -11,13 +11,17 @@ const MUSIC = { menu: 'menuMusic', race: 'raceMusic', victory: 'victoryMusic', d
 const MUSIC_FADE = 0.8, WAIT = 4000, RETRY = 15000, KEEP_MUSIC = 2;
 const GROUPS = {
   menu: ['click', 'back', 'denied', 'transition', 'menuMusic', 'coin', 'unlockCar'],
-  race: ['engineIdle', 'engineAccel', 'engineRev', 'engineBraking', 'countdown', 'go', 'collision', 'glass', 'wreckage', 'explosion', 'gearShift', 'skid', 'boost', 'wind', 'scrape', 'lap', 'siren', 'driftBonus', 'denied', 'coin', 'victory', 'defeat'],
+  race: ['engineIdle', 'engineAccel', 'engineRev', 'engineBraking', 'countdown', 'go', 'collision', 'glass', 'wreckage', 'explosion', 'gearShift', 'skid', 'boost', 'wind', 'scrape', 'lap', 'siren', 'driftBonus', 'denied', 'coin', 'victory', 'defeat', 'pulseFire', 'pulseHit', 'lock', 'milestone', 'objective', 'checkpoint', 'coinPick', 'powerUp'],
 };
 const ENGINE_LOOPS = ['engineIdle', 'engineAccel', 'engineRev', 'engineBraking', 'skid', 'boost', 'wind', 'scrape'];
 
 const clamp = (v, a = 0, b = 1) => (v < a ? a : v > b ? b : v);
 const smooth = (v) => { v = clamp(v); return v * v * (3 - 2 * v); };
 const now = () => performance.now();
+
+const OPEN = 18000; // a filter this high changes nothing
+// How far music steps back, and how muffled it gets, behind each mood in a story scene
+const FEEL = { angry: [0.3, 1100], furious: [0.3, 1100], tense: [0.28, 850], cold: [0.26, 700], contempt: [0.3, 1000], worried: [0.27, 800], afraid: [0.24, 620], sad: [0.25, 520], tired: [0.26, 650], tender: [0.3, 1500], warm: [0.42, 3200], amused: [0.44, 4500], proud: [0.44, 4500], happy: [0.46, 6000], excited: [0.46, 6000] };
 
 export const MENU_MUSIC = 'menu';
 
@@ -47,7 +51,8 @@ export class GameAudio {
       this.master = c.createGain(); this.master.connect(lim); lim.connect(post); post.connect(c.destination);
       post.gain.value = 0.85;
       this.bus = {};
-      for (const b of BUSES) { this.bus[b] = c.createGain(); this.bus[b].connect(this.master); }
+      for (const b of BUSES) { this.bus[b] = c.createGain(); if (b !== 'music') this.bus[b].connect(this.master); }
+      this.veil = c.createBiquadFilter(); this.veil.type = 'lowpass'; this.veil.frequency.value = OPEN; this.veil.Q.value = 0.4; this.bus.music.connect(this.veil); this.veil.connect(this.master); // music can sound as if from the next room
       this.ctx = c;
       this.setVolumes(this.vol, true);
       if (!this.paused) this.resume();
@@ -73,7 +78,7 @@ export class GameAudio {
     this.vol = { music: pick('music'), engine: pick('engine'), environment: pick('environment'), effects: pick('effects'), voices: clamp(Number.isFinite(+v.voices) ? +v.voices : this.vol.voices), muted: !!(v.muted ?? this.vol.muted) };
     if (!this.ctx) return;
     const t = this.ctx.currentTime, set = (p, x) => (at_once ? p.setValueAtTime(x, t) : p.setTargetAtTime(x, t, 0.05));
-    for (const b of BUSES) set(this.bus[b].gain, this.vol[b] * (b === 'music' ? this.duck : 1));
+    for (const b of BUSES) set(this.bus[b].gain, this.vol[b] * (b === 'music' ? this.duck : b === 'environment' && this.duck < 1 ? 0.45 : 1));
     set(this.master.gain, this.vol.muted ? 0 : 1);
   }
 
@@ -171,6 +176,14 @@ export class GameAudio {
   win() { this.play('victory'); }
   lose() { this.play('defeat'); }
   drift() { this.play('driftBonus'); }
+  fire() { this.play('pulseFire', 1, 0.95 + Math.random() * 0.1); }
+  zap(near = 1) { this.play('pulseHit', near, 0.92 + Math.random() * 0.16); }
+  lock() { this.play('lock'); }
+  coinUp(streak = 1) { this.play('coinPick', 1, 2 ** (Math.min(11, streak - 1) / 12)); } // a run of coins climbs the scale
+  power() { this.play('powerUp'); }
+  milestone() { this.play('milestone'); }
+  objective(done = true) { this.play('objective', done ? 1 : 0.6, done ? 1 : 0.84); }
+  checkpoint(clean = true) { this.play('checkpoint', clean ? 1 : 0.7, clean ? 1 : 0.84); }
   gear(up = true) { this.play('gearShift', up ? 1 : 0.7, (up ? 1 : 0.9) * (0.96 + Math.random() * 0.08)); }
   hit(force = 5) { this.play('collision', clamp(0.18 + force * 0.055), 1.12 - clamp(force / 40, 0, 0.25) + (Math.random() - 0.5) * 0.12); }
 
@@ -178,17 +191,21 @@ export class GameAudio {
   // Says one recorded line, stopping the last. `started` gets { length, loud(t) }: seconds, and how open the mouth is, 0 to 1.
   // It is never called when there is nothing to hear, and the scene then keeps to reading time.
   speak(file, started) {
-    this.hush(); if (!file || !this.ctx || this.paused || this.vol.muted || !this.vol.voices) return;
+    this.hush(); if (!file || !this.ctx || this.paused || this.vol.muted || !this.vol.voices) return false;
     const me = (this.voice = { src: null }), asked = now();
     this.load(file).then((snd) => {
       if (!snd || this.voice !== me || this.paused || now() - asked > 900) return; // moved on, or too late to match the picture
       const src = (me.src = this.ctx.createBufferSource()), t0 = this.ctx.currentTime, open = (snd.open ||= mouth(snd.buffer)); src.buffer = snd.buffer; src.connect(this.bus.voices); src.start();
-      started?.({ length: snd.buffer.duration, loud: () => open[Math.floor((this.ctx.currentTime - t0) * 30)] || 0 });
-    }).catch(() => {});
+      started?.({ length: snd.buffer.duration, at: () => this.ctx.currentTime - t0, loud: () => open[Math.floor((this.ctx.currentTime - t0) * 30)] || 0 });
+    }).catch(() => {}); return true;
   }
   hush() { const v = this.voice; this.voice = null; try { v?.src?.stop(); } catch { /* already over */ } }
   // Music steps back while people talk
-  scene(on) { this.duck = on ? 0.4 : 1; if (this.ctx) this.bus.music.gain.setTargetAtTime(this.vol.music * this.duck, this.ctx.currentTime, 0.3); if (!on) this.hush(); }
+  scene(on) { this.duck = on ? 0.4 : 1; if (this.ctx) { const t = this.ctx.currentTime; this.bus.music.gain.setTargetAtTime(this.vol.music * this.duck, t, 0.3); this.bus.environment.gain.setTargetAtTime(this.vol.environment * (on ? 0.45 : 1), t, 0.4); } this.muffle(on ? 2600 : 0, 0.5); if (!on) this.hush(); }
+  // ...and follows the mood of the line being spoken
+  feel(mood) { const [duck, tone] = FEEL[mood] || [0.38, 2600]; this.duck = duck; if (this.ctx) this.bus.music.gain.setTargetAtTime(this.vol.music * duck, this.ctx.currentTime, 0.7); this.muffle(tone, 0.8); }
+  // Close the music in to `tone` hertz, or open it up again. Used before the start, in slow motion and in scenes
+  muffle(tone = 0, k = 0.12) { if (this.ctx) this.veil.frequency.setTargetAtTime(tone || OPEN, this.ctx.currentTime, k); }
   // Fetch lines before they are needed, and let go of all others
   voices(files) { for (const p of this.files.keys()) if (p.startsWith('voices/') && !files.includes(p)) this.files.delete(p); return Promise.all(files.map((p) => this.load(p))).catch(() => {}); }
 
@@ -306,7 +323,9 @@ export class GameAudio {
     if (Math.abs(bright - e.bright) > 40) { e.bright = bright; e.tone.frequency.setTargetAtTime(bright, t, 0.05); }
 
     const speed = Math.abs(car.speed) || 0, x = Math.min(1.25, speed / (car.spec?.top || 60));
-    const slide = clamp((Math.abs(car.slip || 0) - 0.1) * 2.6) * clamp(speed / 16) * (car.offroad ? 0.35 : 1);
+    // Tyres complain in a slide, and mutter when a grippy car is turned hard
+    const turn = dt > 0 && e.h != null ? Math.abs(Math.atan2(Math.sin(car.h - e.h), Math.cos(car.h - e.h))) / dt * speed : 0; e.h = car.h; e.side = (e.side || 0) + (turn - (e.side || 0)) * Math.min(1, dt * 9);
+    const slide = car.airT ? 0 : Math.max(clamp((Math.abs(car.slip || 0) - 0.1) * 2.6) * clamp(speed / 16), clamp((e.side - 19) / 26) * 0.42, car.braking && speed > 22 ? 0.3 : 0) * (car.offroad ? 0.35 : 1);
     this.level(v.skid, slide * SOUNDS.skid.volume, slide ? 0.05 : 0.09);
     this.speed(v.skid, 0.86 + 0.22 * x + 0.1 * slide);
     this.level(v.wind, (x * x * 0.75 + (car.offroad ? 0.25 * clamp(speed / 20) : 0)) * SOUNDS.wind.volume, 0.15);

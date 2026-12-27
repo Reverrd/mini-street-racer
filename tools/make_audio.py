@@ -598,6 +598,30 @@ def explosion():
     sr = 22050; r = np.random.default_rng(83); t = np.arange(int(sr * 2.1)) / sr; n = r.standard_normal(len(t)); low = np.convolve(n, np.hanning(140) / 70, 'same'); mid = np.convolve(n, np.hanning(24) / 12, 'same')
     plain('explosion', np.tanh(1.7 * (2.2 * low * np.exp(-t / 0.55) + 0.9 * mid * np.exp(-t / 0.2) + 1.3 * np.sin(TAU * np.cumsum(32 + 60 * np.exp(-t / 0.07)) / sr) * np.exp(-t / 0.32))) * np.minimum(1, t / 0.003) * np.minimum(1, (2.1 - t) / 0.3))
 
+def ring(t, at, f, d, g=1.0): u = np.maximum(t - at, 0); return (t >= at) * g * np.minimum(1, u / 0.004) * (np.sin(TAU * f * u) + 0.4 * np.sin(TAU * 2.0 * f * u) * np.exp(-u / (d * 0.5)) + 0.16 * np.sin(TAU * 3.01 * f * u) * np.exp(-u / (d * 0.3))) * np.exp(-u / d)
+def air(y, sr, sec=0.11, g=0.28, n=4):                                                          # a few soft echoes, so it does not sound pasted on
+    out = y.copy()
+    for i in range(1, n): k = int(sr * sec * i); out[k:] += y[:-k] * g ** i
+    return out * np.minimum(1, np.linspace(len(y) / sr / 0.06, 0, len(y)))
+def pulse_fire():
+    """The pulse leaving the car: a falling chirp with a thump under it. These six need no ffmpeg."""
+    sr = 22050; r = np.random.default_rng(91); t = np.arange(int(sr * 0.5)) / sr; ph = np.cumsum(180 + 1900 * np.exp(-t / 0.045)) / sr
+    plain('pulse-fire', air(np.tanh(1.5 * (np.sin(TAU * ph) + 0.5 * np.sin(TAU * ph * 2.01))) * np.exp(-t / 0.09) + 1.3 * np.sin(TAU * np.cumsum(52 + 90 * np.exp(-t / 0.03)) / sr) * np.exp(-t / 0.1) + 0.25 * np.diff(r.standard_normal(len(t)), prepend=0) * np.exp(-t / 0.05), sr, 0.07))
+def pulse_hit():
+    sr = 22050; r = np.random.default_rng(92); t = np.arange(int(sr * 0.8)) / sr; n = r.standard_normal(len(t)); k = np.convolve(n, np.hanning(18) / 9, 'same')
+    plain('pulse-hit', air(np.tanh(1.8 * k) * np.exp(-t / 0.07) + 1.4 * np.sin(TAU * np.cumsum(44 + 150 * np.exp(-t / 0.025)) / sr) * np.exp(-t / 0.14) + 0.45 * pings(r, t, 26, 0.09, 900, 5200, 0.05) + 0.3 * np.sin(TAU * np.cumsum(2600 * np.exp(-t / 0.12)) / sr) * np.exp(-t / 0.13), sr, 0.09))
+def lock(): sr = 22050; t = np.arange(int(sr * 0.16)) / sr; plain('lock', ring(t, 0, 1760, 0.02) + ring(t, 0.05, 2349, 0.03), sr)
+def checkpoint(): sr = 22050; t = np.arange(int(sr * 0.75)) / sr; plain('checkpoint', air(ring(t, 0, hz(76), 0.09) + ring(t, 0.075, hz(83), 0.16), sr))
+def objective(): sr = 22050; t = np.arange(int(sr * 1.3)) / sr; plain('objective', air(sum(ring(t, i * 0.07, hz(m), 0.2 + 0.05 * i) for i, m in enumerate((69, 73, 76, 81))), sr))
+def coin_pick(): sr = 22050; t = np.arange(int(sr * 0.3)) / sr; plain('coin-pick', ring(t, 0, hz(88), 0.035) + ring(t, 0.045, hz(95), 0.075), sr)
+def power_up():
+    sr = 22050; t = np.arange(int(sr * 0.95)) / sr; sweep_ = np.sin(TAU * np.cumsum(260 * 5 ** np.minimum(1, t / 0.32)) / sr) * np.exp(-((t - 0.2) / 0.13) ** 2)
+    plain('power-up', air(0.6 * sweep_ + sum(ring(t, 0.08 + i * 0.055, hz(m), 0.12 + 0.03 * i, 0.7) for i, m in enumerate((64, 71, 76, 80, 83))), sr, 0.1))
+def milestone():
+    sr = 22050; r = np.random.default_rng(96); t = np.arange(int(sr * 2.3)) / sr; swell = np.convolve(r.standard_normal(len(t)), np.hanning(10) / 5, 'same') * np.exp(-((t - 0.3) / 0.13) ** 2)
+    hit = sum(ring(t, 0.34, hz(m), 0.55, 0.7) for m in (57, 64, 69, 73, 76, 81)) + 1.5 * np.sin(TAU * np.cumsum(50 + 90 * np.exp(-np.maximum(t - 0.34, 0) / 0.03)) / sr) * (t > 0.34) * np.exp(-np.maximum(t - 0.34, 0) / 0.2)
+    plain('milestone', air(0.35 * swell + sum(ring(t, i * 0.085, hz(m), 0.12, 0.6) for i, m in enumerate((69, 73, 76, 81))) + hit, sr, 0.13, 0.35))
+
 def wetshot(r, y, dur, amount=0.25, rt=0.9):
     n = secs(dur); x = np.zeros((2, n * 2)); y = np.atleast_2d(y); m = min(n, y.shape[-1]); x[:, :m] += y[:, :m]
     return (x + amount * HP(conv(x, room(r, rt, 0.01, 0.5)), 250))[:, :n]
@@ -650,7 +674,7 @@ def defeat():
     put(y, np.stack([kick(r, True)] * 2), secs(0.76), 0.6); shot('effects/defeat', wetshot(r, y, 2.6, 0.35, 1.8), -18, 112, b=0.7)
 
 JOBS = {f.__name__.replace('_', '-'): f for f in (race_music, menu_music, victory_music, defeat_music, engine_idle, engine_acceleration, engine_revving, engine_braking, engine_skid, engine_boost,
-        gear_shift, wind, rain, traffic, night, sea, collision, siren, glass, wreckage, explosion, scrape, countdown, countdown_go, button_click, menu_back, menu_transition, denied, lap, drift_bonus, coin, unlock, victory, defeat)}
+        gear_shift, wind, rain, traffic, night, sea, collision, siren, glass, wreckage, explosion, pulse_fire, pulse_hit, lock, checkpoint, objective, milestone, coin_pick, power_up, scrape, countdown, countdown_go, button_click, menu_back, menu_transition, denied, lap, drift_bonus, coin, unlock, victory, defeat)}
 LOOPS = {'race-music', 'menu-music', 'engine-idle', 'engine-acceleration', 'engine-revving', 'engine-braking', 'engine-skid', 'engine-boost', 'wind', 'rain', 'traffic', 'night', 'sea', 'scrape'}
 
 def run(name): t = time.time(); JOBS[name](); return name, time.time() - t

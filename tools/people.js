@@ -1,9 +1,10 @@
 // Turns the Microsoft Rocketbox people (MIT licence) into the small files the game loads:
 //   public/assets/models/people/people.bin     shapes at three levels of detail, plus their recorded movement
-//   public/assets/models/people/<name>.bin     the same person in more detail, for the story scenes, with <name>-head/-body/-extra.webp
+//   public/assets/models/people/<name>.bin     the same person in more detail, for the story scenes, with <name>-head/-body/-extra/-skin.webp
+//   public/assets/models/people/acting.bin     how those people move in the scenes: a recorded performance for each mood
 //   public/assets/models/people/people.webp    everyone's skin and clothes in one picture (and people-low.webp)
 //   public/assets/images/people/<name>.webp    portraits for the story
-// How to run: python3 tools/people_server.py FOLDER, then npm run dev -- --port 5199, then open /tools/people.html?go
+// How to run: python3 tools/people_server.py FOLDER, then npm run dev -- --port 5199, then open /tools/people.html?go (everything) or ?cast (only the story people)
 import * as THREE from 'three';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { TGALoader } from 'three/addons/loaders/TGALoader.js';
@@ -122,18 +123,14 @@ export async function make() {
   const all = (k) => shapes.flatMap((s) => s[k]), i16 = (a, k) => new Int16Array(a.map((v) => Math.round(Math.max(-1, Math.min(1, v / k)) * 32767))), uv = shapes.flatMap((s, i) => s.uv.map((v, j) => (j % 2 ? ((i >> 2) * CELL[1] + v) / 2048 : ((i % 4) * CELL[0] + v) / 2048)));
   const parts = [new Uint16Array(shapes.flatMap((s) => s.lods.flat())), i16(all('pos'), 2.5), new Uint16Array(uv.map((v) => Math.round(v * 65535))), i16(rows.flatMap((r) => r.flat()), 2.5), new Int8Array(all('nor').map((v) => Math.round(v * 127))), new Uint8Array(all('bone')), new Uint8Array(all('w').filter((_, i) => i % 2 === 0).map((v) => Math.round(v * 255)))];
   let j = JSON.stringify(head); while ((j.length + 4) % 4) j += ' '; const txt = new TextEncoder().encode(j); const blob = new Blob([new Uint32Array([txt.length]), txt, ...parts]); await save('models/people/people.bin', blob);
-  for (const [i, p] of people.entries()) if (WHO[i][1] !== 'f001') await actor(p, WHO[i][2]);
+  for (const [i, p] of people.entries()) if (WHO[i][1] !== 'f001') await pictures(p);
+  await cast();
   const a = await atlas(); await save('models/people/people.webp', await webp(a, 0.82)); const lo = new OffscreenCanvas(1024, 1024), y = lo.getContext('2d'); y.imageSmoothingQuality = 'high'; y.drawImage(a, 0, 0, 1024, 1024); await save('models/people/people-low.webp', await webp(lo, 0.8));
 }
 
-// One person for the story scenes: parts are drawn with their own pictures, so nothing needs an atlas
-async function actor(p, rig) {
-  const area = { body: [0, 0, 1, 1], head: [2, 0, 1, 1], extra: [4, 0, 1, 1] }, s = shape(p, { sizes: [6000], extras: [900], area: Object.fromEntries(Object.entries(area).map(([k, [x]]) => [k, [x * 1024, 0, 1024, 1024]])), unit: 1024, infl: 4 }), kinds = ['body', 'head', 'extra'];
-  const by = [[], [], []], idx = s.lods[0]; for (let t = 0; t < idx.length; t += 3) by[Math.floor(s.uv[idx[t] * 2] / 2048)].push(idx[t], idx[t + 1], idx[t + 2]);
-  const uv = s.uv.map((v, j) => (j % 2 ? v / 1024 : (v % 2048) / 1024)), head = { rig, n: s.pos.length / 3, parts: by.map((l, k) => [kinds[k], l.length]) };
-  const parts = [new Uint16Array(by.flat()), new Int16Array(s.pos.map((v) => Math.round((v / 2.5) * 32767))), new Uint16Array(uv.map((v) => Math.round(Math.min(1, v) * 65535))), new Int8Array(s.nor.map((v) => Math.round(v * 127))), new Uint8Array(s.bone), new Uint8Array(s.w.map((v) => Math.round(v * 255)))];
-  let j = JSON.stringify(head); while ((j.length + 4) % 4) j += ' '; const txt = new TextEncoder().encode(j); await save(`models/people/${p.id}.bin`, new Blob([new Uint32Array([txt.length]), txt, ...parts])); say(p.id, idx.length / 3, 'triangles', head.n, 'points');
-  for (const k of kinds) { const name = k === 'extra' ? extraName(p.id) : p.id + '_' + k; if (!name) continue; const size = k === 'extra' ? 512 : 768, c = new OffscreenCanvas(size, size), x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage((await pic(name)).c, 0, 0, size, size); await save(`models/people/${p.id}-${k}.webp`, await webp(c, 0.8)); }
+// A story person's own skin, clothes and hair
+async function pictures(p) {
+  for (const k of ['body', 'head', 'extra']) { const name = k === 'extra' ? extraName(p.id) : p.id + '_' + k; if (!name) continue; const size = k === 'extra' ? 512 : 768, c = new OffscreenCanvas(size, size), x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage((await pic(name)).c, 0, 0, size, size); await save(`models/people/${p.id}-${k}.webp`, await webp(c, 0.8)); }
 }
 
 // Studio pictures from the full models. look: [person, backdrop, turn of the head, name]
@@ -154,4 +151,60 @@ export async function portraits(list, keep = false) {
   }
   R.dispose();
 }
-window.tool = { make, portraits, WHO }; if (location.search.includes('go')) make().catch((e) => say('ERROR', e.stack));
+
+// ---- The story people ----
+// Their faces come from <name>_facial.fbx, which holds the same person making each expression. A shape here is a mix of those.
+const pair = (n) => [[n + 'Left', 1], [n + 'Right', 1]];
+const SHAPES = { browDown: pair('BrowDown'), browIn: [['BrowInnerUp', 1]], browL: [['BrowOuterUpLeft', 1]], browR: [['BrowOuterUpRight', 1]], smileL: [['MouthSmileLeft', 1]], smileR: [['MouthSmileRight', 1]], frown: pair('MouthFrown'), stretch: pair('MouthStretch'), press: pair('MouthPress'), sneer: pair('NoseSneer'),
+  squint: pair('EyeSquint'), wide: pair('EyeWide'), cheek: pair('CheekSquint'), upper: pair('MouthUpperUp'), lower: pair('MouthLowerDown'), jaw: [['JawOpen', 1]], blink: pair('EyeBlink'), lookL: [['EyeLookOutLeft', 1], ['EyeLookInRight', 1]], lookR: [['EyeLookInLeft', 1], ['EyeLookOutRight', 1]], lookU: pair('EyeLookUp'), lookD: pair('EyeLookDown'),
+  aa: [['VI_10_aa', 1]], ee: [['VI_11_E', 1]], oh: [['VI_13_O', 1]], oo: [['VI_14_U', 1]], pp: [['VI_01_PP', 1]], ff: [['VI_02_FF', 1]], ss: [['VI_07_SS', 1]] };
+const FINGERS = ['L', 'R'].flatMap((s) => [0, 1, 2, 3, 4].flatMap((f) => [`Bip01_${s}_Finger${f}`, `Bip01_${s}_Finger${f}1`])), CAST_BONES = [...BONES.slice(0, 22), ...FINGERS];
+// mood: [recording, seconds in the loop (0: once through)]. Each is recorded twice, by a man and by a woman, in <m or f>_<recording>.max.fbx
+const ACTS = { idle: ['idle_neutral_09', 5], talk: ['gestic_talk_neutral_01', 6], talk2: ['gestic_talk_neutral_03', 6], angry: ['gestic_talk_angry_01', 6], angry2: ['gestic_talk_angry_02', 6], sad: ['gestic_talk_sad_01', 6], nervous: ['gestic_talk_nervous_01', 6], excited: ['gestic_talk_excited_01', 6], relaxed: ['gestic_talk_relaxed_01', 6], assured: ['gestic_talk_self?assured_01', 6],
+  listen: ['gestic_listen_neutral_01', 5], hearAngry: ['gestic_listen_angry_01', 5], hearSad: ['gestic_listen_sad_01', 5], hearNervous: ['gestic_listen_nervous_01', 5], hearExcited: ['gestic_listen_excited_01', 5], nod: ['gestic_listen_accept_01', 0], refuse: ['gestic_listen_deny_01', 0], laugh: ['gestic_laugh_low', 5], shrug: ['gestic_shrug_01', 0], think: ['gestic_thoughtful_01', 0],
+  phone: ['cell_phone_talk_01', 6], phoneHear: ['cell_phone_listen_01', 5], walk: ['walk_neutral', -1], wave: ['wave_01', 3.4], cheer: ['cheer_03', 3.4] };
+
+async function performances(rigs) {
+  const FPS = 12, rows = [], info = {}, m = new THREE.Matrix4(), t = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3(), nb = CAST_BONES.length;
+  for (const [name, [file, secs]] of Object.entries(ACTS)) { info[name] = []; for (const r of [0, 1]) {
+    const sex = 'mf'[r]; let a = null; for (const f of [file, file.replace('?', '-'), file.replace('?', '_')].flatMap((f) => [`${sex}_${f}`, `${'fm'[r]}_${f}`])) { if (f.includes('?')) continue; a = await fbx.loadAsync(SRC + f + '.max.fbx').catch(() => null); if (a) break; } if (!a) { say('MISSING', name, sex); continue; }
+    const hip = a.getObjectByName('Bip01').position.y || rigs[r].hip, P = poser(rigs, [0, 0, hip], a), fps = secs < 0 ? 30 : FPS, all = [];
+    for (let k = 0; k / fps < P.dur && all.length < 400; k++) { P.set(r, k / fps); all.push(CAST_BONES.flatMap((b, i) => { m.multiplyMatrices(rigs[r].bones[b].matrixWorld, rigs[r].inv[i]).decompose(t, q, s); return [q.x, q.y, q.z, q.w, t.x / 100, t.y / 100, t.z / 100]; })); }
+    let n = secs > 0 ? Math.min(all.length - 12, Math.round(secs * fps)) : all.length - 1, from = 0; const gap = (a, b) => a.reduce((x, v, i) => (i % 7 < 4 ? x + (v - (Math.sign(dot4(a, b, i)) || 1) * b[i]) ** 2 : x), 0);
+    if (secs > 0) { let best = 1e9; const want = n; for (let len = Math.max(12, want - 12); len <= want + 14; len++) for (let i = 2; i + len < all.length - 1; i++) { const d = gap(all[i], all[i + len]) + gap(all[i + 1], all[i + len + 1]); if (d < best) { best = d; from = i; n = len; } } say(name, sex, n, 'gap', best.toFixed(3)); } else say(name, sex, n, 'once');
+    const start = rows.length, mixIn = secs > 0 ? 6 : 0; for (let k = 0; k <= n; k++) { const A = all[from + k] || all[from], w = k > n - mixIn ? (k - n + mixIn) / mixIn : secs < 0 && k === n ? 1 : 0, B = all[Math.max(0, from + k - n)] || all[0]; rows.push(w ? A.map((v, i) => v + (B[i] * (i % 7 < 4 ? Math.sign(dot4(A, B, i)) || 1 : 1) - v) * w) : A); } info[name][r] = [start, n, fps, secs ? 1 : 0];
+  } }
+  const head = { bones: nb, frames: rows.length, clips: info, rest: rigs.map((r) => r.inv.map((v) => new THREE.Vector3().setFromMatrixPosition(v.clone().invert()).multiplyScalar(0.01).toArray().map((x) => +x.toFixed(4)))) };
+  const out = new Int16Array(rows.length * nb * 7); rows.forEach((r, k) => { for (let i = 0; i < r.length; i++) out[k * nb * 7 + i] = Math.round(Math.max(-1, Math.min(1, r[i] / 2.5)) * 32767); });
+  let j = JSON.stringify(head); while ((j.length + 4) % 4) j += ' '; const txt = new TextEncoder().encode(j); await save('models/people/acting.bin', new Blob([new Uint32Array([txt.length]), txt, out]));
+}
+
+async function castMember([file, id], rig) {
+  const g = await fbx.loadAsync(SRC + file + '_facial.fbx'); g.updateMatrixWorld(true); let mesh; g.traverse((o) => { if (o.isSkinnedMesh) mesh = o; });
+  const G = mesh.geometry, A = G.attributes, mats = [].concat(mesh.material), names = mesh.skeleton.bones.map((b) => b.name), own = mesh.skeleton.bones.map((b) => { for (; b; b = b.parent) { const i = CAST_BONES.indexOf(b.name); if (i >= 0) return i; } return 0; }), nm = new THREE.Matrix3().getNormalMatrix(mesh.matrixWorld), rot = new THREE.Matrix3().setFromMatrix4(mesh.matrixWorld);
+  const D = mesh.morphTargetDictionary, T = Object.entries(SHAPES).map(([n, mix]) => mix.map(([k, w]) => { const e = Object.entries(D).find(([x]) => x.endsWith('_' + k) || x.endsWith(k)); if (!e) say(id, 'has no', k); return [G.morphAttributes.position[e[1]], w]; }));
+  const seen = new Map(), V = { pos: [], nor: [], uv: [], bone: [], w: [], eye: [], from: [] }, by = [[], [], []], kinds = ['body', 'head', 'extra'], v = new THREE.Vector3(), eyeBone = names.map((n) => /[LR]Eye$/.test(n));
+  for (const gr of G.groups) {
+    const kind = kindOf(mats[gr.materialIndex].name); if (!kind) continue; const part = kinds.indexOf(kind);
+    for (let i = gr.start; i < gr.start + gr.count; i++) {
+      v.fromBufferAttribute(A.position, i).applyMatrix4(mesh.matrixWorld).multiplyScalar(0.01); const pos = v.toArray(), u = A.uv.getX(i), t = 1 - A.uv.getY(i), key = [...pos.map((x) => Math.round(x * 2e4)), Math.round(u * 4096), Math.round(t * 4096), part].join(); let k = seen.get(key); v.fromBufferAttribute(A.normal, i).applyMatrix3(nm).normalize();
+      if (k === undefined) { k = V.eye.length; seen.set(key, k); V.pos.push(...pos); V.nor.push(0, 0, 0); V.uv.push(u, t); V.from.push(i); const sum = {}; let e = 0; for (let c = 0; c < 4; c++) { const w = A.skinWeight.getComponent(i, c), b = A.skinIndex.getComponent(i, c); if (w) { sum[own[b]] = (sum[own[b]] || 0) + w; if (eyeBone[b]) e += w; } } V.eye.push(e > 0.9 ? 1 : 0); const top = Object.entries(sum).sort((a, b) => b[1] - a[1]), all = top.reduce((x, y) => x + y[1], 0); for (let c = 0; c < 4; c++) { V.bone.push(+(top[c]?.[0] ?? 0)); V.w.push(top[c] ? Math.round((top[c][1] / all) * 255) : 0); } }
+      V.nor[k * 3] += v.x; V.nor[k * 3 + 1] += v.y; V.nor[k * 3 + 2] += v.z; by[part].push(k);
+    }
+  }
+  const n = V.eye.length; for (let i = 0; i < n * 3; i += 3) { const l = Math.hypot(V.nor[i], V.nor[i + 1], V.nor[i + 2]) || 1; for (let c = 0; c < 3; c++) V.nor[i + c] /= l; }
+  // Only the points some expression moves are stored for each shape
+  const move = T.map((mix) => { const d = new Float32Array(n * 3); for (let k = 0; k < n; k++) { v.set(0, 0, 0); for (const [a, w] of mix) { v.x += a.getX(V.from[k]) * w; v.y += a.getY(V.from[k]) * w; v.z += a.getZ(V.from[k]) * w; } v.applyMatrix3(rot).multiplyScalar(0.01); d.set(v.toArray(), k * 3); } return d; }), moved = []; for (let k = 0; k < n; k++) if (move.some((d) => Math.hypot(d[k * 3], d[k * 3 + 1], d[k * 3 + 2]) > 1.5e-4)) moved.push(k);
+  const size = move.map((d) => { let x = 1e-6; for (const k of moved) x = Math.max(x, Math.abs(d[k * 3]), Math.abs(d[k * 3 + 1]), Math.abs(d[k * 3 + 2])); return +x.toFixed(6); }), deltas = new Int8Array(moved.length * 3 * T.length); move.forEach((d, s) => moved.forEach((k, i) => { for (let c = 0; c < 3; c++) deltas[(s * moved.length + i) * 3 + c] = Math.round((d[k * 3 + c] / size[s]) * 127); }));
+  const head = { rig, n, parts: by.map((l, k) => [kinds[k], l.length]), shapes: Object.keys(SHAPES), size, moved: moved.length };
+  let j = JSON.stringify(head); while ((j.length + 4) % 4) j += ' '; const txt = new TextEncoder().encode(j);
+  await save(`models/people/${id}.bin`, new Blob([new Uint32Array([txt.length]), txt, new Uint16Array(by.flat()), new Int16Array(V.pos.map((x) => Math.round((x / 2.5) * 32767))), new Uint16Array(V.uv.map((x) => Math.round(Math.min(1, Math.max(0, x)) * 65535))), new Uint16Array(moved), new Int8Array(V.nor.map((x) => Math.round(x * 127))), new Uint8Array(V.bone), new Uint8Array(V.w), new Uint8Array(V.eye), deltas]));
+  say(id, by.map((l) => l.length / 3).join('/'), 'triangles', n, 'points', moved.length, 'move;', V.eye.reduce((a, b) => a + b, 0), 'in the eyes; biggest', size.map((x, i) => Object.keys(SHAPES)[i] + ' ' + (x * 1000).toFixed(1)).join(' '));
+  try { const t = await tga.loadAsync(SRC + id + '_head_normal.tga'), { data, width: w, height: h } = t.image, c = new OffscreenCanvas(w, h), d = new ImageData(w, h); for (let y = 0; y < h; y++) d.data.set(data.subarray((t.flipY ? y : h - 1 - y) * w * 4, ((t.flipY ? y : h - 1 - y) + 1) * w * 4), y * w * 4); c.getContext('2d').putImageData(d, 0, 0); const o = new OffscreenCanvas(1024, 1024), x = o.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(c, 0, 0, 1024, 1024); await save(`models/people/${id}-skin.webp`, await webp(o, 0.82)); } catch (e) { say(id, 'has no skin detail', e.message || ''); }
+  return g;
+}
+export async function cast(only) {
+  const list = WHO.filter((w) => w[1] !== 'f001' && (!only || only.includes(w[1]))), rigs = []; for (const w of list) { const g = await castMember(w, w[2]); rigs[w[2]] ||= g; }
+  if (!only) { const mk = (g) => { const bones = {}; g.traverse((o) => { if (o.isBone) bones[o.name] = o; }); return { g, bones, hip: bones.Bip01.position.y, inv: CAST_BONES.map((b) => { if (!bones[b]) throw new Error('no bone ' + b); return bones[b].matrixWorld.clone().invert(); }) }; }; await performances(rigs.map(mk)); } say('done');
+}
+window.tool = { make, cast, portraits, WHO }; if (/go|cast/.test(location.search)) (location.search.includes('go') ? make() : cast()).catch((e) => say('ERROR', e.stack));

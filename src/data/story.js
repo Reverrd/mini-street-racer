@@ -1,5 +1,7 @@
 // Who's who, and the races of the story, over three nights. What they say is in scenes.js.
 // cast: which of the people in public/assets/models/people plays them. Portraits: public/assets/images/people/<face>.webp
+import { STORY_GOALS } from './goals.js';
+
 export const PEOPLE = {
   driverA: { name: 'You', role: 'The new driver', face: 'driver-a', cast: 'm027' },
   driverB: { name: 'You', role: 'The new driver', face: 'driver-b', cast: 'f019' },
@@ -99,6 +101,9 @@ export const QUICK_RIVALS = [
 export const PLAYER_START_MONEY = 0;
 
 export function describeNeed(need, police) {
+  const jobs = [need.smash && `smash ${need.smash.toLocaleString('en')} points’ worth`, need.hits && `hit ${need.hits} targets with the pulse`, need.air && `stay in the air for ${need.air.toFixed(1)} s`, need.speed && `reach ${Math.round(need.speed * 3.6)} km/h`, need.knocks != null && `crash no more than ${need.knocks === 1 ? 'once' : `${need.knocks} times`}`].filter(Boolean);
+  if (!need.place && need.drift) jobs.push(`score ${need.drift.toLocaleString('en')} drift points`);
+  if (jobs.length) { if (need.place) jobs.unshift(need.place === 1 ? 'win' : `finish in the top ${need.place}`); if (police) jobs.push('don’t get caught'); if (need.time) jobs.push(`finish in under ${Math.floor(need.time / 60)}:${String(need.time % 60).padStart(2, '0')}`); const p = jobs.length > 1 ? `${jobs.slice(0, -1).join(', ')} and ${jobs.at(-1)}` : jobs[0]; return p[0].toUpperCase() + p.slice(1); }
   if (!need.place) return `Get away from the police${need.tips ? ` and tip over ${need.tips === 1 ? 'one of their cars' : `${need.tips} of their cars`}` : ''}`;
   let p = need.place === 1 ? 'Win the race' : `Finish in the top ${need.place}`;
   if (need.drift) p += ` with ${need.drift.toLocaleString('en')} drift points`;
@@ -109,5 +114,5 @@ export function describeNeed(need, police) {
 // Everything the race needs to know about one story level
 export function levelSetup(i, trackById) {
   const L = LEVELS[i], track = trackById(L.track, L.flip);
-  return { level: i, track, laps: L.laps || track.laps, rivals: L.rivals, need: L.need, ease: L.ease, police: L.police };
+  return { level: i, goals: STORY_GOALS[i], track, laps: L.laps || track.laps, rivals: L.rivals, need: L.need, ease: L.ease, police: L.police };
 }

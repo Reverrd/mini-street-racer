@@ -33,6 +33,19 @@ export const CARS = [
     top: 72, weight: 1.05, accel: 24, handling: 1.17, brake: 44, drift: 1.15,
     shape: { wheelR: 0.355, wheelZ: [1.4, -1.3], hubX: [0.848, 0.898], eye: [1.05, 0.98] },
   },
+  // Prize cars: not for sale. stars: how many badge stars win it. body: whose 3D model it wears
+  {
+    id: 'zero', body: 'pip', name: 'Pip Zero', kind: 'Works special', price: 0, stars: 8, color: '#1d2230', stripe: '#33d0e8',
+    blurb: 'Marlo’s own Pip, from the bay nobody asks about. Much quicker than it looks.',
+    top: 63, weight: 1.05, accel: 21, handling: 1.12, brake: 39, drift: 1.15,
+    shape: { wheelR: 0.335, wheelZ: [1.28, -1.27], hubX: [0.823, 0.823], eye: [1.0, 1.1] },
+  },
+  {
+    id: 'oni', body: 'yokai', name: 'Yokai Oni', kind: 'Midnight tune', price: 0, stars: 20, color: '#b3122e', stripe: '#14151c',
+    blurb: 'Built for people whose name already got there first.',
+    top: 71, weight: 1.05, accel: 23.5, handling: 1.18, brake: 43, drift: 1.6,
+    shape: { wheelR: 0.34, wheelZ: [1.32, -1.26], hubX: [0.835, 0.866], eye: [0.85, 1.04] },
+  },
 ];
 
 export const carById = (id) => CARS.find((c) => c.id === id) || CARS[0];

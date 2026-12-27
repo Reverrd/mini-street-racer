@@ -9,6 +9,8 @@ import { People } from './people.js';
 import { buildRamps } from './ramps.js';
 import { Smashables } from './smash.js';
 import { box, glowTexture } from './util.js';
+import { Guide } from './guide.js';
+import { PickupView } from './pickups.js';
 
 const lerp = (a, b, t) => a + (b - a) * t, ease = (rate, dt) => 1 - Math.exp(-rate * dt);
 export const CAMERAS = [['chase', 'Chase'], ['close', 'Close'], ['bonnet', 'Bonnet']];
@@ -16,7 +18,7 @@ export const CAMERAS = [['chase', 'Chase'], ['close', 'Close'], ['bonnet', 'Bonn
 const RIG = { chase: [6.3, 2.05, 7, 0.95, 56, 7.5], close: [4.6, 1.5, 9, 0.9, 60, 10], bonnet: [0, 0, 20, 0, 66, 40] };
 
 export async function loadRace(race, q, onStep) {
-  const ids = [...new Set(race.cars.map((c) => c.spec.id))], kind = race.track.def.theme.kind, part = [0, 0], step = () => onStep?.(part[0] * 0.7 + part[1] * 0.3);
+  const ids = [...new Set(race.cars.map((c) => c.spec.body || c.spec.id))], kind = race.track.def.theme.kind, part = [0, 0], step = () => onStep?.(part[0] * 0.7 + part[1] * 0.3);
   const crowd = race.opts.lesson ? null : People.load(q);
   const [assets, ...cars] = await Promise.all([trackAssets(kind, q, (n) => { part[0] = n; step(); }), ...ids.map((id) => vehicle(id).then((m) => { part[1] += 1 / ids.length; step(); return m; }))]);
   return { assets, people: await crowd, cars: Object.fromEntries(ids.map((id, i) => [id, cars[i]])) };
@@ -32,10 +34,10 @@ export class RaceView {
     this.shakeOn = shake; this.shake = 0; this.t = 0; this.camH = null; this.mode = camera; this.jolt = new THREE.Vector3(); this.lean = 0; this.surge = 0; this.bob = 0;
     const night = this.look.lampPow > 0 || this.look.head > 1;
     this.models = race.cars.map((c) => {
-      const m = new CarModel(files.cars[c.spec.id], c.spec, c.paint, q, { lamps: this.look.lampPow > 0, player: c.isPlayer, stripe: c.cop ? '#eef2f8' : null });
+      const m = new CarModel(files.cars[c.spec.body || c.spec.id], c.spec, c.paint, q, { lamps: this.look.lampPow > 0, player: c.isPlayer, stripe: c.cop ? '#eef2f8' : null });
       m.root.rotation.order = 'YXZ'; m.headOn = night ? 1.1 : 0.7; if (c.cop) this.lightBar(m); this.scene.add(m.root); return m;
     });
-    this.aim = new THREE.Vector3();
+    this.aim = new THREE.Vector3(); this.guide = new Guide(this); this.pickups = race.pickups ? new PickupView(this) : null;
   }
 
   // Red and blue lamps across a police car's roof
@@ -75,6 +77,7 @@ export class RaceView {
   }
 
   setCamera(mode) { this.mode = mode; this.cut = true; this.distS = null; }
+  punch(k) { if (this.shakeOn) { this.zoom = 3.2 * k; this.flare = k; } } // a small push in and out on a milestone
   kick(f) { if (this.shakeOn) this.shake = Math.min(1, this.shake + f); }
 
   update(dt) {
@@ -93,7 +96,7 @@ export class RaceView {
     shared.uHead.value.set(player.x + sin * (k.wheelZ[0] + 0.75), player.y + 0.68, player.z + cos * (k.wheelZ[0] + 0.75));
     shared.uHeadDir.value.set(sin, player.grade - 0.035 + this.models[cars.indexOf(player)].pitch * 1.5, cos).normalize();
     this.chase(player, dt); if (this.shot) this.film(dt);
-    this.things?.update(dt); this.fx.update(dt); this.fx.lights(cars, this.camera, this.models);
+    this.guide.update(dt); this.pickups?.update(dt); this.things?.update(dt); this.fx.update(dt); this.fx.lights(cars, this.camera, this.models);
     this.people?.update(dt, this.camera, cars);
     this.world.update(dt, this.camera, { x: player.vx, z: player.vz });
   }
@@ -125,19 +128,26 @@ export class RaceView {
   // Bodywork flying off. side: -1 or 1 across the road, 0 the front
   bits(c, n, side = 0) { if (n < 1 || !this.things) return; const s = Math.sin(c.h), o = Math.cos(c.h), z = side ? 0.9 : 1.9, x = -side * 0.9; this.things.shed(c, c.x + s * z + o * x, c.y, c.z + o * z - s * x, Math.min(9, Math.round(n)), c.paint); }
   // Straight through something beside the road
-  wreckage(p, car, force) {
-    const big = p.kind === 'station'; this.things.smash(p, car); const at = this.things.list[p.k].at; for (let i = 0; i < 6; i++) this.fx.dust(at.x, at.y, at.z, car.vx, car.vz); this.fx.sparks(car.x, car.y, car.z, car.vx, car.vz, big ? 24 : 8); if (p.kind === 'shelter') this.fx.glass(at.x, at.y + 1.2, at.z, car.vx, car.vz, 34); if (big) this.fx.blast(at.x, at.y, at.z);
-    if (car.isPlayer) this.kick(big ? 0.9 : p.kind === 'sign' || p.kind === 'drums' ? 0.15 : 0.4);
+  wreckage(p, car, force, pulse) {
+    const big = p.kind === 'station'; this.things.smash(p, pulse ? { ...car, speed: 26 } : car); const at = this.things.list[p.k].at; for (let i = 0; i < 6; i++) this.fx.dust(at.x, at.y, at.z, car.vx, car.vz); if (pulse) { this.fx.sparks(at.x, at.y + 0.6, at.z, 0, 0, big ? 30 : 14); if (big && car.isPlayer) this.kick(Math.max(0, 0.7 - Math.hypot(at.x - car.x, at.z - car.z) / 140)); } else this.fx.sparks(car.x, car.y, car.z, car.vx, car.vz, big ? 24 : 8); if (p.kind === 'shelter') this.fx.glass(at.x, at.y + 1.2, at.z, car.vx, car.vz, 34); if (big) this.fx.blast(at.x, at.y, at.z);
+    if (car.isPlayer && !pulse) this.kick(big ? 0.9 : p.kind === 'sign' || p.kind === 'drums' ? 0.15 : 0.4);
   }
-  smash(f, car, force) {
-    this.world.forks.smash(f, car, force); this.fx.sparks(car.x, car.y, car.z, car.vx, car.vz, 14); for (let i = 0; i < 8; i++) this.fx.dust(car.x, car.y, car.z, car.vx * 2, car.vz * 2);
+  // The pulse: it leaves the nose with a jolt, and lands with a burst
+  fired(shot) { this.fx.zap(shot.x, shot.y, shot.z, this.race.player.vx * 3.6, this.race.player.vz * 3.6, 0.35); this.kick(0.16); }
+  zapped(e) { this.fx.zap(e.x, e.y, e.z, 0, 0); this.guide.hit(e.x, e.y, e.z); }
+  smash(f, car, force, pulse) {
+    this.world.forks.smash(f, car, force); if (pulse) return; this.fx.sparks(car.x, car.y, car.z, car.vx, car.vz, 14); for (let i = 0; i < 8; i++) this.fx.dust(car.x, car.y, car.z, car.vx * 2, car.vz * 2);
     this.kick(Math.min(0.9, force * 0.022));
   }
+
+  // Coins, arrows and markers belong to the race, not to story scenes
+  props(on) { this.guide.group.visible = on; if (this.pickups) { this.pickups.group.visible = on; this.pickups.bubble.visible = false; } }
 
   // What the effects pass needs to know this frame
   frameInfo() {
     const v = Math.abs(this.race.player.speed), cut = this.cut; this.cut = false;
-    return { wet: this.look.wet > 0.3 ? 1 : 0, blur: this.still ? 0 : this.shot ? 0.12 : this.race.state === 'racing' ? Math.min(0.42, v / 125) : 0.15, keep: this.mode === 'bonnet' ? 5 : 9.5, cut };
+    const p = this.race.player, rush = this.still || this.shot || !this.shakeOn || p.finish != null ? 0 : (p.boosting ? 0.75 : 0) + Math.max(0, v - 62) / 60; this.rush = (this.rush || 0) + (Math.min(1, rush) - (this.rush || 0)) * 0.08; this.flare = Math.max(0, (this.flare || 0) - 0.035);
+    return { grade: this.look.grade, boost: this.rush, flash: this.flare, wet: this.look.wet > 0.3 ? 1 : 0, blur: this.still ? 0 : this.shot ? 0.12 : this.race.state === 'racing' ? Math.min(0.42, v / 125) : 0.15, keep: this.mode === 'bonnet' ? 5 : 9.5, cut };
   }
 
   carEffects(c, i) {
@@ -201,12 +211,12 @@ export class RaceView {
     const sx = amp * Math.sin(w * 1.13) + this.jolt.x, sy = amp * Math.sin(w * 1.71 + 1);
     cam.position.x += right[0] * sx; cam.position.z += right[1] * sx; cam.position.y += sy;
     cam.up.set(0, 1, 0); cam.lookAt(this.aim); cam.rotateZ(-this.lean * (inside ? 0.6 : 1));
-    const fov = fov0 + (this.portrait ? 18 : 0) + Math.min(11, v * 0.15) + (p.boosting ? 6 : 0);
+    const fov = fov0 + (this.portrait ? 18 : 0) + Math.min(11, v * 0.15) + (p.boosting ? 6 : 0) - (this.zoom = (this.zoom || 0) * Math.exp(-3.2 * dt));
     if (Math.abs(fov - cam.fov) > 0.02) { cam.fov = lerp(cam.fov, fov, ease(4, dt)); cam.updateProjectionMatrix(); }
     cam.updateMatrixWorld();
   }
 
-  dispose() { for (const m of this.models) { m.siren?.forEach(([lamp, halo]) => { lamp.dispose(); halo.material.dispose(); }); m.body.traverse((o) => { if (o.userData.siren) o.geometry.dispose(); }); m.dispose(); } this.fx.dispose(); this.world.dispose(); }
+  dispose() { this.guide.dispose(); this.pickups?.dispose(); for (const m of this.models) { m.siren?.forEach(([lamp, halo]) => { lamp.dispose(); halo.material.dispose(); }); m.body.traverse((o) => { if (o.userData.siren) o.geometry.dispose(); }); m.dispose(); } this.fx.dispose(); this.world.dispose(); }
 }
 
 function wrap(a) { return Math.atan2(Math.sin(a), Math.cos(a)); }

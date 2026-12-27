@@ -2,6 +2,7 @@
 import { CARS } from '../data/cars.js';
 import { LEVELS, DIFFICULTY, HEROES } from '../data/story.js';
 import { TRACKS } from '../data/tracks.js';
+import { BADGES, CHALLENGES, UPGRADES } from '../data/goals.js';
 
 const KEY = 'mini-street-racer.v1';
 
@@ -13,6 +14,12 @@ const DEFAULTS = {
   hero: null, // who the player is in the story: driverA or driverB; asked before the first race
   learned: null, // a lower graphics level this device turned out to need, and for how many more races
   taught: false, // has done, or skipped, the driving lesson
+  xp: 0, // towards the driver level, see RANKS in src/data/goals.js
+  goals: {}, // which objectives have been done: 's3' (story race 4) or 'ctrap' (a challenge) -> one bit for each
+  badges: {}, // badge id -> stars, 0 to 3
+  career: {}, // totals the badges count
+  done: [], // challenges won
+  tune: {}, // car id -> { engine, grip, drift }, 0 to 3 each
   best: {}, // track id -> best lap in seconds
   quick: { track: 'harbour', car: 'pip', difficulty: 'easy', laps: 2, police: false },
   settings: { music: 0.55, engine: 0.7, environment: 0.6, effects: 0.8, voices: 1, muted: false, quality: 'auto', camera: 'chase', units: 'kmh', steer: 1, mouse: false, tilt: false, autoGas: false, shake: true, slowmo: true, scenes: true, full: true },
@@ -28,7 +35,12 @@ export function cleanSave(raw) {
   const cars = ids.filter((id) => id === 'pip' || (Array.isArray(r.cars) && r.cars.includes(id)));
   const best = {};
   for (const t of TRACKS) if (num(r.best?.[t.id], 1, 9999, null)) best[t.id] = r.best[t.id];
+  const goals = {}, badges = {}, career = {}, tune = {}, count = (v) => num(v, 0, 1e9, 0), names = CHALLENGES.map((c) => c.id), stats = [...BADGES.map((b) => b.id), 'races'];
+  for (const k of [...LEVELS.map((_, i) => `s${i}`), ...names.map((n) => `c${n}`)]) { const v = Math.round(num(r.goals?.[k], 0, 7, 0)); if (v) goals[k] = v; }
+  for (const b of BADGES) { const v = Math.round(num(r.badges?.[b.id], 0, 3, 0)); if (v) badges[b.id] = v; } for (const k of stats) { const v = count(r.career?.[k]); if (v) career[k] = v; }
+  for (const id of cars) { const t = {}; for (const k of Object.keys(UPGRADES)) { const v = Math.round(num(r.tune?.[id]?.[k], 0, 3, 0)); if (v) t[k] = v; } if (Object.keys(t).length) tune[id] = t; }
   return {
+    xp: Math.round(count(r.xp)), goals, badges, career, tune, done: names.filter((n) => Array.isArray(r.done) && r.done.includes(n)),
     money: Math.round(num(r.money, 0, 1e9, 0)),
     cars,
     car: pick(r.car, cars, 'pip'),

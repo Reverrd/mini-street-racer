@@ -61,7 +61,7 @@ export class Post {
     this.up = pass(`uniform sampler2D t; uniform vec2 px; void main(){ vec3 c = texture2D( t, vUv ).rgb * 4.; c += ( texture2D( t, vUv + vec2( px.x, 0. ) ).rgb + texture2D( t, vUv - vec2( px.x, 0. ) ).rgb + texture2D( t, vUv + vec2( 0., px.y ) ).rgb + texture2D( t, vUv - vec2( 0., px.y ) ).rgb ) * 2.;
       c += texture2D( t, vUv + px ).rgb + texture2D( t, vUv - px ).rgb + texture2D( t, vUv + vec2( px.x, -px.y ) ).rgb + texture2D( t, vUv + vec2( -px.x, px.y ) ).rgb; gl_FragColor = vec4( c / 16. * .85, 1. ); }`, { t: u(null), px: u(new THREE.Vector2()) });
     this.up.material.blending = THREE.AdditiveBlending; this.up.material.transparent = true;
-    const f = pass(`${DEPTH} uniform sampler2D t, tBloom; uniform mat4 back; uniform float glow, blur, keep, boost;
+    const f = pass(`${DEPTH} uniform sampler2D t, tBloom; uniform mat4 back; uniform float glow, blur, keep, boost, flash; uniform vec3 dark, light; uniform vec2 rich; // colours for the shadows and the brights; how rich, how contrasty
       vec3 sq( vec2 uv ) { vec3 c = texture2D( t, uv ).rgb; return c / ( 1. + max( c.r, max( c.g, c.b ) ) ); } // brights squeezed, so edges against lamps smooth out too
       void main(){ vec3 c;
       #ifdef BLUR
@@ -80,12 +80,18 @@ export class Post {
       #else
         c = texture2D( t, vUv ).rgb;
       #endif
-        c += texture2D( tBloom, vUv ).rgb * glow;
+        if ( boost > .01 ) { // boost: the edges of the picture stream towards you, the middle stays sharp
+          vec2 o = vUv - vec2( .5, .54 ); float m = smoothstep( .16, .62, length( o * vec2( 1., .8 ) ) ) * boost; if ( m > .01 ) { float jj = ign( gl_FragCoord.xy + 7. ); vec3 a = vec3( 0. ); for ( int i = 0; i < 5; i ++ ) a += texture2D( t, vUv - o * m * .075 * ( ( float( i ) + jj ) / 5. ) ).rgb; c = mix( c, a * .2, min( 1., m * 3. ) ); } }
+        c += texture2D( tBloom, vUv ).rgb * ( glow + flash * .5 );
         vec2 e = vUv - .5; c *= 1. - dot( e, e ) * .42;
         gl_FragColor = vec4( c, 1. );
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
-        gl_FragColor.rgb += ( ign( gl_FragCoord.xy ) - .5 ) / 255.; }`, { t: u(this.source.texture), tBloom: u(this.mips[0]?.texture), tDepth: u(depth), cam: this.cam, back: u(new THREE.Matrix4()), glow: u(.16), blur: u(0), keep: u(9), boost: u(0) }, q.blur ? { BLUR: q.blur } : q.msaa ? {} : { FXAA: 1 });
+        // Grading, as a film is graded: cool or warm shadows against the light, deeper blacks, and colour lifted most where it is weak, so nothing turns garish
+        vec3 g = gl_FragColor.rgb; float y = dot( g, vec3( .2126, .7152, .0722 ) ), top = max( g.r, max( g.g, g.b ) ), sat = ( top - min( g.r, min( g.g, g.b ) ) ) / max( top, .001 );
+        g += dark * ( 1. - smoothstep( 0., .55, y ) ) * smoothstep( 0., .06, y ) + light * smoothstep( .35, 1., y ); g = mix( vec3( y ), g, 1. + rich.x * ( 1. - sat * .75 ) );
+        g = mix( g, smoothstep( 0., 1., g ), rich.y ); gl_FragColor.rgb = clamp( g, 0., 1. );
+        gl_FragColor.rgb += ( ign( gl_FragCoord.xy ) - .5 ) / 255.; }`, { t: u(this.source.texture), tBloom: u(this.mips[0]?.texture), tDepth: u(depth), cam: this.cam, back: u(new THREE.Matrix4()), glow: u(.16), blur: u(0), keep: u(9), boost: u(0), flash: u(0), dark: u(new THREE.Vector3()), light: u(new THREE.Vector3()), rich: u(new THREE.Vector2()) }, q.blur ? { BLUR: q.blur } : q.msaa ? {} : { FXAA: 1 });
     f.material.toneMapped = true; this.final = f;
   }
 
@@ -99,7 +105,7 @@ export class Post {
 
   draw(r, quad, target) { r.setRenderTarget(target); quad.render(r); }
 
-  // fx: { wet, blur (shutter 0..1), keep (metres in front of the camera that stay sharp) }
+  // fx: { grade (from looks.js), boost 0..1 (streaming edges), flash 0..1 (lights flare for a moment), wet, blur (shutter 0..1), keep (metres in front of the camera that stay sharp) }
   render(r, scene, camera, fx = {}) {
     const v = (this._v ||= new THREE.Vector2()); r.getDrawingBufferSize(v); this.size(v.x, v.y);
     const ty = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) / camera.zoom; this.cam.value.set(camera.near, camera.far, ty * camera.aspect, ty);
@@ -113,6 +119,7 @@ export class Post {
     for (let i = this.mips.length - 1; i > 0; i--) { U.t.value = this.mips[i].texture; U.px.value.set(1 / this.mips[i].width, 1 / this.mips[i].height); this.draw(r, this.up, this.mips[i - 1]); }
     const F = this.final.material.uniforms, now = (this._now ||= new THREE.Matrix4()).multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     if (this.q.blur) { F.back.value.copy(now).invert().premultiply(this.prev); F.blur.value = this.seen ? fx.blur || 0 : 0; F.keep.value = fx.keep ?? 9; }
+    const gr = fx.grade; if (gr) { F.dark.value.fromArray(gr.dark); F.light.value.fromArray(gr.light); F.rich.value.fromArray(gr.rich); } else { F.dark.value.set(0, 0, 0); F.light.value.set(0, 0, 0); F.rich.value.set(0, 0); } F.boost.value = fx.boost || 0; F.flash.value = fx.flash || 0;
     this.prev.copy(now); this.seen = true;
     this.draw(r, this.final, null);
     r.autoClear = auto;

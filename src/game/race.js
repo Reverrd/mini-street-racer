@@ -5,6 +5,10 @@ import { carById } from '../data/cars.js';
 import { rampsFor, fly, RAMP } from './ramps.js';
 import { Police } from './police.js';
 import { smashablesFor, smashInto, dent, wreck, fresh, CREDITS } from './smash.js';
+import { Pulse } from './pulse.js';
+import { Run } from './run.js';
+import { Pickups } from './pickups.js';
+import { tuned } from '../data/goals.js';
 
 const COUNTDOWN = 3.6;
 const HALF_LEN = 2.1, HALF_WID = 1.0;
@@ -16,6 +20,7 @@ const damp = (rate, dt) => 1 - Math.exp(-rate * dt);
 
 export class Race {
   // opts: { track (def), laps, playerCar, rivals: [[name, carId, paint, skill]], need, ease, police: { cars, from, heat } }
+  // goals: side objectives, from src/data/goals.js. tune: the player's upgrades { engine, grip, drift }, 0 to 3 each.
   // seed: fixes the roadblocks, for tests. Otherwise every race is different.
   // ease 0..1: how forgiving rivals are. They wait more when ahead, chase less when passed, and make room.
   constructor(opts) {
@@ -36,11 +41,11 @@ export class Race {
     const grid = opts.rivals.length + 1;
     opts.rivals.forEach((r, i) => this.cars.push(this.makeCar(r[1], r[2], r[0], grid - 2 - i, r[3])));
     this.player = this.makeCar(opts.playerCar, null, 'You', grid - 1, null);
-    this.player.isPlayer = true;
+    this.player.isPlayer = true; this.player.spec = tuned(this.player.spec, opts.tune);
     this.cars.push(this.player);
     this.police = opts.police ? new Police(this, opts.police) : null;
     for (let i = 0; i < (opts.police?.cars || 0); i++) { const c = this.makeCar('brute', '#10141d', 'Police', 12 + i, 0.95); c.cop = c.parked = true; c.away = 0; this.cars.push(c); }
-    this.rank();
+    this.rank(); this.pulse = opts.lesson ? null : new Pulse(this); this.pickups = opts.lesson ? null : new Pickups(this); this.run = new Run(this, opts.goals);
   }
 
   makeCar(id, paint, name, slot, skill) {
@@ -85,7 +90,7 @@ export class Race {
       this.player.throttle = input.throttle;
       return;
     }
-    const p = this.player; for (const c of this.cars) { c.shaken = Math.max(0, c.shaken - CALM * dt); c.hitT -= dt; c.wob = Math.max(0, c.wob - dt); }
+    const p = this.player, from = this.events.length; if (this.pulse) { if (input.swap) this.pulse.next(); if (input.fire) this.pulse.fire(); } for (const c of this.cars) { c.shaken = Math.max(0, c.shaken - CALM * dt); c.hitT -= dt; c.wob = Math.max(0, c.wob - dt); }
     if (p.finish == null) this.drive(p, input, dt);
     else this.drive(p, autopilot(p, this.track, 0.8), dt);
     for (const c of this.cars) if (!c.isPlayer) c.flip ? this.tumble(c, dt) : this.driveAI(c, dt);
@@ -94,7 +99,7 @@ export class Race {
     this.collide();
     for (const c of this.cars) if (!c.cop) this.lapCheck(c);
     this.police?.update(dt);
-    this.rank();
+    this.rank(); this.pulse?.update(dt); this.pickups?.update(dt); this.run.update(dt, from);
   }
 
   // ---- player: free-roaming arcade model with grip, slip and drift ----
@@ -192,7 +197,7 @@ export class Race {
       const vn = c.vx * nx + c.vz * nz;
       if (vn > 0) {
         c.vx -= nx * vn * 1.25; c.vz -= nz * vn * 1.25;
-        const keep = 1 - Math.min(0.45, vn * 0.022);
+        const keep = 1 - Math.min(0.45, vn * 0.022) * (this.safe(c) ? 0.35 : 1);
         c.vx *= keep; c.vz *= keep;
         // Turn the nose back along the road so a hit never leaves you pinned.
         const along = Math.cos(wrapAngle(c.h - road.h)) >= 0 ? road.h : road.h + Math.PI;
@@ -206,6 +211,8 @@ export class Race {
     c.y = road.y + c.hop; c.grade = road.grade * Math.cos(wrapAngle(c.h - road.h));
     c.wrongWay = c.vx * road.tx + c.vz * road.tz < -4 ? c.wrongWay + dt : 0;
   }
+
+  safe(c) { return !!c.isPlayer && !!this.pickups?.has('shield'); } // behind a shield, knocks cost little and leave no mark
 
   // Ran into a ramp from the side or from behind: slide off its edge, or bounce back
   rampSide(c) {
@@ -225,7 +232,7 @@ export class Race {
     if (!f.blocked || f.smashed || (f.blocked === 'side') !== c.side || ds <= 0 || from > f.mid || from + ds + HALF_LEN < f.mid) return;
     if ((c.lat - c.mid) * f.gap > GAP + HALF_WID - 0.25) return; // through the gap
     f.smashed = true; const force = Math.abs(c.speed);
-    c.vx *= 0.3; c.vz *= 0.3; if (c.drifting) this.endDrift(c, true);
+    const keep = this.safe(c) ? 0.85 : 0.3; c.vx *= keep; c.vz *= keep; if (c.drifting) this.endDrift(c, true);
     dent(this, c, 0, 1, force * 0.25); this.emit('smash', { f, car: c, force });
   }
 
@@ -428,8 +435,13 @@ export class Race {
     if (need.place) checks.push([need.place === 1 ? 'Win the race' : `Finish top ${need.place}`, place <= need.place]);
     if (need.tips) checks.push([`Tip over ${need.tips} police ${need.tips > 1 ? 'cars' : 'car'}`, this.police.tips >= need.tips]);
     if (need.drift) checks.push([`${need.drift.toLocaleString('en')} drift points`, p.driftScore >= need.drift]);
+    if (need.smash) checks.push([`${need.smash.toLocaleString('en')} points of damage`, p.smashed >= need.smash]);
+    if (need.hits) checks.push([`${need.hits} pulse hits`, this.run.hits >= need.hits]);
+    if (need.air) checks.push([`${need.air.toFixed(1)} s in the air`, (p.longest || 0) >= need.air]);
+    if (need.speed) checks.push([`Reach ${Math.round(need.speed * 3.6)} km/h`, this.run.top >= need.speed]);
+    if (need.knocks != null) checks.push([need.knocks ? `No more than ${need.knocks} ${need.knocks > 1 ? 'crashes' : 'crash'}` : 'No crashes', this.run.knocks <= need.knocks]);
     if (need.time) checks.push([`Under ${formatTime(need.time, 0)}`, p.finish <= need.time]);
-    return { rows, place, checks, won: checks.every((c) => c[1]), time: p.finish, bestLap: p.bestLap, driftScore: p.driftScore, smashed: p.smashed, smashPay: Math.round(p.smashed * CREDITS), busted: this.busted, chase: !need.place, longest: p.longest || 0 };
+    return { rows, place, checks, won: checks.every((c) => c[1]), time: p.finish, bestLap: p.bestLap, driftScore: p.driftScore, smashed: p.smashed, smashPay: Math.round(p.smashed * CREDITS), coins: this.pickups?.coins || 0, coinPay: this.pickups?.earned || 0, busted: this.busted, chase: !need.place && !!this.police, solo: !need.place && !this.police, longest: p.longest || 0 };
   }
 }
 

@@ -86,6 +86,13 @@ export class Effects {
 
   flame(x, y, z, vx, vz) { this.spawn({ x, y, z, vx: vx * 0.86, vy: 0, vz: vz * 0.86, life: 0.05 + Math.random() * 0.06, size: 0.17 + Math.random() * 0.1, grow: -1.4, spark: 1, r: 0.5, g: 1.1, b: 3.4, a: 0.8 }); }
 
+  // The pulse: a thread of light behind each shot, and a burst of blue sparks where one lands
+  trace(x, y, z) { this.spawn({ x, y, z, vx: 0, vy: 0, vz: 0, life: 0.16, size: 0.3, grow: -1.4, spark: 1, r: 0.6, g: 3, b: 4.6, a: 0.8 }); }
+  zap(x, y, z, vx, vz, k = 1) { const r = () => Math.random() - 0.5; for (let i = 0; i < 22 * k; i++) this.spawn({ x, y, z, vx: vx * 0.25 + r() * 17, vy: 1 + Math.random() * 7, vz: vz * 0.25 + r() * 17, grav: 13, drag: 1.2, life: 0.3 + Math.random() * 0.4, size: 0.05 + Math.random() * 0.06, spark: 1, r: 2, g: 9, b: 14 }); this.spawn({ x, y, z, life: 0.16, size: 3.4 * k * k, grow: 12 * k * k, spark: 1, r: 1.2, g: 4, b: 6, a: 0.7 * k, vx: 0, vy: 0, vz: 0 }); }
+
+  // Something collected
+  glint(x, y, z, [r, g, b], n) { const k = () => Math.random() - 0.5; for (let i = 0; i < n; i++) this.spawn({ x: x + k() * 0.6, y: y + k() * 0.6, z: z + k() * 0.6, vx: k() * 9, vy: 1 + Math.random() * 4, vz: k() * 9, grav: 5, drag: 1.5, life: 0.25 + Math.random() * 0.35, size: 0.06 + Math.random() * 0.07, spark: 1, r, g, b }); }
+
   // Extend the tyre mark for wheel `key`, or lift it when `on` is false.
   skid(key, on, x, y, z, rx, rz) {
     const prev = this.last.get(key);

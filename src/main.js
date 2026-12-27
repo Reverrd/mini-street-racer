@@ -8,13 +8,18 @@ import { offline, startOffline } from './core/offline.js';
 import { audio, MENU_MUSIC } from './core/audio.js';
 import { Gearbox } from './core/gearbox.js';
 import { Input } from './core/input.js';
-import { Race, autopilot } from './game/race.js';
+import { Race, autopilot, formatTime } from './game/race.js';
 import { carById } from './data/cars.js';
 import { trackById } from './data/tracks.js';
-import { LEVELS, DIFFICULTY, QUICK_RIVALS, PEOPLE, HEROES, levelSetup } from './data/story.js';
+import { LEVELS, DIFFICULTY, QUICK_RIVALS, PEOPLE, HEROES, levelSetup, describeNeed } from './data/story.js';
+import { CHALLENGES, STEPS_UP, WORDS, quickGoals, rankOf } from './data/goals.js';
+import { POWERS } from './data/powers.js';
+import { settle, bank, reached } from './game/career.js';
 import * as scenes from './data/scenes.js';
 import { voiceFile, linesOf } from './data/voices.js';
 import { CutScene, loadCast } from './render/cutscene.js';
+import { lipTrack, sentenceStarts } from './data/lipShapes.js';
+import { sentences } from './data/acting.js';
 import { Studio } from './render/studio.js';
 import { RaceView, loadRace, CAMERAS } from './render/raceView.js';
 import { Post } from './render/post.js';
@@ -29,13 +34,14 @@ const ui = $('#ui'), wipe = $('#wipe');
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
-const TIPS = ['Brake while turning to start a drift.', 'Boost refills as you drive. Drifting fills it faster.', 'Save boost for the long straights.', 'The inside line is shorter. Clip the kerb.', 'A long slide beats three short ones.', 'Watch the signs where the road splits. A red cross means that way is closed.', 'One hit only rocks a rival. Hit it again before it settles to roll it over.', 'Hit a ramp fast and straight. A long jump fills your boost.', 'In a chase, never let them stop you. The Busted bar fills when you’re slow.', 'Tip a police car over and the rest hang back for a while.', 'You can smash through a roadblock, but it costs you most of your speed.'];
-const BACK = { story: 'menu', quick: 'menu', garage: 'menu', settings: 'menu', tracks: 'quick', pick: 'quick', brief: 'story', who: 'story', welcome: 'menu', app: 'menu', taught: 'menu' };
+const TIPS = ['Brake while turning to start a drift.', 'Boost refills as you drive. Drifting fills it faster.', 'Save boost for the long straights.', 'The inside line is shorter. Clip the kerb.', 'A long slide beats three short ones.', 'Watch the signs where the road splits. A red cross means that way is closed.', 'One hit only rocks a rival. Hit it again before it settles to roll it over.', 'Hit a ramp fast and straight. A long jump fills your boost.', 'In a chase, never let them stop you. The Busted bar fills when you’re slow.', 'Tip a police car over and the rest hang back for a while.', 'You can smash through a roadblock, but it costs you most of your speed.', 'The pulse breaks things from a distance. Sliding charges it faster.', 'Hit a police car with the pulse and it drops back for a few seconds.', 'A pulse shot opens a roadblock, so you can drive through at full speed.', 'Glowing gems float over what your objective wants broken.', 'Four checkpoints a lap. Pass them without a crash to build a streak.', 'Finish one objective and you’re given another.', 'Coins are money: five credits each, even in a loan car.', 'Coins and power-ups move to new places every lap.', 'Some coins hang in the air behind a ramp. Jump for them.', 'Two power-ups side by side? You can only reach one.'];
+const BACK = { story: 'menu', quick: 'menu', garage: 'menu', settings: 'menu', tracks: 'quick', pick: 'quick', brief: 'story', who: 'story', welcome: 'menu', app: 'menu', taught: 'menu', challenges: 'menu', career: 'menu', challenge: 'challenges' };
 
 let renderer, studio, hud, input;
 let screen = 'menu', data = {}, view = null, race = null, setup = null;
 let lesson = null, paused = false, busy = false, upright = false, finishing = 0, resultsShown = false;
 let cut = null, cast = null; // the story scene on screen, and the people in this race's scenes
+let told = new Set(), slowed = 0, lastSlow = -99; // milestones already announced this race, and seconds of slow motion left
 let post = null, built = null, box = new Gearbox(), autoLevel = 'medium';
 let scale = 1, slow = 0, frames = 0, dbg = null;
 
@@ -90,6 +96,7 @@ async function leaveRace(then) {
 }
 
 function endRace() {
+  if (race && !race.settled && !lesson && race.state === 'racing' && race.time > 1) { bank(save, race); save.money += race.pickups?.earned || 0; persist(); } // leaving early: what you did still counts towards badges
   audio.scene(false);
   cut?.dispose(); for (const f of Object.values(cast?.files || {})) f.g.dispose(); cut = cast = null;
   view?.dispose(); view = null; race = null; lesson = null; paused = false;
@@ -101,14 +108,19 @@ function closeOverlay() { $('#overlay')?.remove(); }
 
 // ---------- races ----------
 function storySetup(level) {
-  return { ...levelSetup(level, trackById), playerCar: save.car };
+  return { ...levelSetup(level, trackById), playerCar: save.car, tune: save.tune[save.car] };
 }
 function quickSetup() {
   const q = save.quick, d = DIFFICULTY[q.difficulty];
   return {
-    quick: true, track: trackById(q.track), laps: q.laps, playerCar: q.car, need: { place: 1 }, ease: d.ease, police: q.police ? { cars: 2, from: 500, heat: d.heat } : null,
+    quick: true, goals: quickGoals(q.difficulty, q.police, Date.now()), tune: save.cars.includes(q.car) ? save.tune[q.car] : undefined, track: trackById(q.track), laps: q.laps, playerCar: q.car, need: { place: 1 }, ease: d.ease, police: q.police ? { cars: 2, from: 500, heat: d.heat } : null,
     rivals: QUICK_RIVALS.map((r, i) => [...r, d.skill - 0.05 + i * 0.018]),
   };
+}
+
+function challengeSetup(id) {
+  const c = CHALLENGES.find((x) => x.id === id), track = trackById(c.track, c.flip);
+  return { challenge: c, goals: c.goals, track, laps: c.laps, playerCar: save.car, tune: save.tune[save.car], need: c.need, ease: c.ease ?? 1, police: c.police, rivals: c.rivals };
 }
 
 // A quiet track, one slow car, no clock
@@ -120,7 +132,11 @@ function learned() { if (!save.taught) { save.taught = true; persist(); } }
 // ---------- story scenes ----------
 const scenesOf = (s) => (s.level == null || !save.settings.scenes ? [] : [scenes.before[s.level], scenes.after[s.level], ...(s.police ? [scenes.caught] : [])]);
 function makeScene(script) {
-  return new CutScene(view, script, cast, { calm: calm.matches, siren: (n) => audio.siren(n), say: (who, text, phone, started) => { const me = who === 'you' ? save.hero || HEROES[0] : who; if (who && started && screen === 'scene') audio.speak(voiceFile(me, text), started); else audio.hush(); const n = $('#ui .caption'); if (n) n.innerHTML = screens.caption(who && PEOPLE[who === 'you' ? save.hero : who], text, phone); } });
+  return new CutScene(view, script, cast, { calm: calm.matches, siren: (n) => audio.siren(n), feel: (mood) => screen === 'scene' && audio.feel?.(mood), say: (who, text, phone, started) => { const me = who === 'you' ? save.hero || HEROES[0] : who; const file = who && voiceFile(me, text); if (who && started && screen === 'scene') {
+    const lips = lipTrack(file, text), begin = (v) => started({ ...v, lips, starts: sentenceStarts(file, sentences(text)) });
+    // With the sound off, lips still follow the words, and the line stays up long enough to read
+    if (!audio.speak(file, begin) && lips) { const from = view.t, at = () => view.t - from; setTimeout(() => begin({ length: Math.max(lips.at(-1)[1], text.length * 0.052), at, loud: () => (lips.some((l) => at() >= l[0] && at() < l[1]) ? 0.6 : 0) })); }
+  } else audio.hush(); const n = $('#ui .caption'); if (n) n.innerHTML = screens.caption(who && PEOPLE[who === 'you' ? save.hero : who], text, phone); } });
 }
 let afterCut = null;
 function rollScene(script, then) { ui.innerHTML = screens.scene(); screen = 'scene'; hud.hide(); audio.scene(true); cut = makeScene(script); view.still = true; afterCut = then; }
@@ -131,12 +147,12 @@ function sceneOver(quiet) {
 
 function beginRace() {
   ui.innerHTML = ''; screen = 'race';
-  paused = false; finishing = 0; stopShot(); lastShot = -99; resultsShown = false; slow = frames = 0;
+  paused = false; finishing = 0; stopShot(); lastShot = lastSlow = -99; slowed = 0; told = new Set(); resultsShown = false; slow = frames = 0;
   document.activeElement?.blur();
   input.clear(); input.enabled = true;
   hud.start(race, save.settings.units, save.settings.autoGas);
   box.reset(); audio.startEngine(1.25 - race.player.spec.top / 200, race.player.spec.kind);
-  audio.ambience(setup.track.theme.kind); audio.playMusic({ id: 'race', track: setup.track.id });
+  audio.ambience(setup.track.theme.kind); audio.playMusic({ id: 'race', track: setup.track.id }); if (!lesson) audio.muffle(900, 0.01); // the music opens up on Go
   checkOrientation();
 }
 
@@ -159,7 +175,7 @@ async function startRace(s, opening = false) {
     lesson = s.lesson ? new Lesson(race) : null;
     release(s.track.theme.kind); trimmed = 0; capped = false; before = 0;
     const q = QUALITY[level()], bar = (n) => { const b = $('.loadbar i'); if (b) b.style.transform = `scaleX(${n})`; };
-    const acts = scenesOf(s), [files, folk] = await Promise.all([loadRace(race, q, (n) => bar(n * 0.7)), acts.length ? loadCast(acts, save.hero || HEROES[0]) : null]);
+    const acts = scenesOf(s), [files, folk] = await Promise.all([loadRace(race, q, (n) => bar(n * 0.7)), acts.length ? loadCast(acts, save.hero || HEROES[0], q.lite) : null]);
     const spoken = acts.length && folk ? linesOf(opening ? acts : acts.slice(1), save.hero || HEROES[0]).map((l) => l.file) : [], voices = audio.voices(spoken); // only this race's lines are kept
     await wait(30);
     view = new RaceView(race, files, renderer, { q, shake: save.settings.shake && !calm.matches, camera: save.settings.camera });
@@ -205,6 +221,13 @@ function goFullscreen() {
 // The mouse pointer is out of the way unless there is something to click: gone the whole time you drive, and in story
 // scenes once it has been still for a moment. While it is out of sight its clicks do nothing (see bindUI).
 let mouseGone = false, mouseMoved = 0;
+// A gamepad in the menus: the pad or stick moves, A chooses, B goes back
+let stick = 0;
+function padMenus(now) {
+  if (input.enabled || busy) return; const g = input.pad(); if (!g) return; const key = (code) => document.dispatchEvent(new KeyboardEvent('keydown', { code, bubbles: true })), push = Math.abs(g.steer) > 0.6 && now - stick > 260;
+  if (push) { stick = now; key(g.steer > 0 ? 'ArrowRight' : 'ArrowLeft'); } else if (g.hit.down) key('ArrowDown'); else if (g.hit.up) key('ArrowUp');
+  if (g.hit.reset || g.hit.pause) key('Escape'); else if (g.hit.boost) { if (screen === 'scene') key('Space'); else document.activeElement?.closest?.('button')?.click(); }
+}
 function hidePointer(now) {
   const gone = !input.isTouch && !$('#overlay') && (screen === 'race' ? !paused : ['scene', 'loading'].includes(screen) && now - mouseMoved > 1500);
   if (gone !== mouseGone) { mouseGone = gone; document.documentElement.classList.toggle('nomouse', gone); }
@@ -220,10 +243,21 @@ function checkOrientation() {
 // the car steers itself until the view is back behind it.
 const SHOT = 3.3; let shot = null, lastShot = -99;
 function stopShot() { if (shot) { shot = null; view?.endShot(); } $('#hud').classList.remove('cine'); }
+// Half a second of slow motion for the biggest moments, seen from where you are
+function linger(sec) { if (!save.settings.slowmo || calm.matches || shot || slowed > 0 || race.time - lastSlow < 7) return; slowed = sec; lastSlow = race.time; audio.muffle(700, 0.05); }
 function pace(dt) {
+  if (!shot && slowed > 0) { slowed -= dt; if (slowed <= 0) audio.muffle(0, 0.2); return dt * 0.34; }
   if (!shot) return dt;
   if ((shot.t += dt) >= SHOT) { stopShot(); return dt; }
   return dt * (shot.t < 1.7 ? 0.3 : 0.58); // the roll itself slowest, then the landing
+}
+
+// Everything the race hands out along the way: checkpoints, objectives and milestones
+const mph = () => save.settings.units === 'mph', saying = (g) => WORDS[g.kind].say(g.n, mph());
+let sinceLook = 0;
+function milestones(dt) {
+  if (lesson || !race.run || race.state !== 'racing' || (sinceLook += dt) < 0.4) return; sinceLook = 0;
+  for (const m of reached(save, race)) if (!told.has(m.key)) { told.add(m.key); hud.toast({ kick: 'Milestone unlocked', title: m.name, pay: `${m.text(m.n, mph())}. +${m.cash} credits`, kind: 'star', sound: () => { audio.milestone(); view.punch(1); } }); }
 }
 
 function handleEvents() {
@@ -231,15 +265,29 @@ function handleEvents() {
   for (const e of E) {
     switch (e.type) {
       case 'count': hud.shout(e.n); audio.count(); view.world.setStart(4 - e.n); break;
-      case 'go': hud.shout('Go'); audio.go(); view.world.setStart('go'); break;
+      case 'go': hud.shout('Go'); audio.go(); audio.muffle(0, 0.25); view.world.setStart('go'); break;
       case 'lap': if (lesson) break; hud.say(e.final ? 'Final lap' : `Lap ${e.lap}`); audio.lap(); break;
       case 'drift': hud.say(`Drift +${e.pts.toLocaleString('en')}`); audio.drift(); break;
       case 'empty': if (!lesson) hud.say('Boost empty. Slide to refill'); audio.deny(); break;
       case 'wall': audio.hit(e.force); view.wallHit(e.car, e.force); buzz(e.force); break;
       case 'bump': if (race.time - (view.lastBump || -1) > 0.15) { audio.hit(e.force * 0.7); view.kick(e.force * 0.03); } view.lastBump = race.time; break;
       case 'fork': { const { f } = e, open = f.blocked && ((f.blocked === 'main') === (f.side > 0) ? 'right' : 'left'); open ? (hud.say(`Road closed. Keep ${open}`, false, 2.6, open), audio.deny()) : hud.say('Both roads open. Take your pick', false, 2.2); break; }
-      case 'smash': audio.hit(Math.min(20, e.force * 0.45)); view.smash(e.f, e.car, e.force); buzz(12); break;
-      case 'break': { const near = e.car.isPlayer ? 1 : 1 - Math.hypot(e.car.x - race.player.x, e.car.z - race.player.z) / 90; if (near > 0) view.wreckage(e.p, e.car, e.force); if (!e.car.isPlayer) break; audio.wreckage(e.p.kind); buzz(e.p.kind === 'station' ? 20 : 8); if (e.pts && !shot) hud.say(`${e.name} +${e.pts.toLocaleString('en')}`, false, 1.3); break; }
+      case 'smash': audio.hit(Math.min(20, e.force * 0.45)); view.smash(e.f, e.car, e.force, e.pulse); if (e.pulse) { audio.wreckage('billboard'); hud.say('Roadblock down', false, 1.6); } else buzz(12); break;
+      case 'break': { const near = e.car.isPlayer ? 1 : 1 - Math.hypot(e.car.x - race.player.x, e.car.z - race.player.z) / 90; if (near > 0) view.wreckage(e.p, e.car, e.force, e.pulse); if (!e.car.isPlayer) break; if (e.p.kind === 'station' && Math.hypot(...['x', 'z'].map((k) => view.things.list[e.p.k].at[k] - e.car[k])) < 75) linger(0.75); audio.wreckage(e.p.kind); buzz(e.p.kind === 'station' ? 20 : 8); if (e.pts && !shot) hud.say(`${e.name} +${e.pts.toLocaleString('en')}`, false, 1.3); break; }
+      case 'coin': audio.coinUp(e.streak); view.pickups.take(e.o); hud.coin(); break;
+      case 'power': { const P = POWERS[e.kind]; audio.power(); view.pickups.take(e.o); view.punch(0.5); if (!shot) hud.say(`${P.name}. ${P.text}`, false, 1.7, 'power'); hud.msg.style.setProperty('--c', P.color); break; }
+      case 'powerEnd': if (e.kind === 'shield' && !shot) hud.say('Shield gone', false, 1); break;
+      case 'fire': audio.fire(); view.fired(e.shot); break;
+      case 'dry': audio.deny(); if (!shot) hud.say('Pulse recharging. Slide to speed it up', false, 1.3); break;
+      case 'lock': audio.lock(); break;
+      case 'zap': audio.zap(Math.max(0.35, 1 - Math.hypot(e.x - race.player.x, e.z - race.player.z) / 170)); view.zapped(e); if (e.kind === 'cop') hud.say('Police car stunned', false, 1.4); break;
+      case 'pass': if (!shot && race.player.place > 1) hud.say(`Passed ${e.car.name}`, false, 1.1); else if (!shot) hud.say(`Passed ${e.car.name}. You’re leading`, false, 1.5); break;
+      case 'gate': {
+        view.guide.gate(e.i, e.clean); if (e.n >= e.of) break; if (e.i < 3) audio.checkpoint(e.clean);
+        const gap = e.delta == null ? '' : `${e.delta < 0 ? '−' : '+'}${Math.abs(e.delta).toFixed(2)} s`, run = e.streak >= 3 ? `${e.streak} clean in a row` : e.clean ? 'Clean' : ''; if (e.i < 3) hud.toast({ small: true, kick: 'Checkpoint reached', title: gap || formatTime(race.time, 1), pay: run, kind: 'gate' }); break; }
+      case 'goal': { const g = e.goal; hud.toast({ kick: WORDS[g.kind].done, title: saying(g), pay: `+${g.cash} credits, +${g.xp} XP`.replace(/\+(\d+) credits, \+(\d+) XP/, (m) => (repeatGoal(g) ? 'Done again' : m)), kind: 'goal', sound: () => { audio.objective(); view.punch(0.6); } }); break; }
+      case 'newGoal': hud.toast({ kick: 'New objective', title: saying(e.goal), kind: 'new', sound: () => audio.objective(false) }); break;
+      case 'goalLost': hud.toast({ small: true, kick: 'Objective missed', title: saying(e.goal), kind: 'lost' }); break;
       case 'glass': { const near = 1 - Math.hypot(e.car.x - race.player.x, e.car.z - race.player.z) / 70; if (near <= 0) break; view.glass(e.car, e.pane, e.gone); audio.glass(near * (e.gone ? 1 : 0.45)); break; }
       case 'rock': audio.hit(12); view.bits(e.car, 4 + e.k * 4, Math.sign(e.car.lat - race.player.lat) * -1); view.kick(0.25); view.wallHit(e.car, 7); if (!shot) hud.say(e.k > 0.55 ? 'Nearly over. Hit it again' : 'It’s rocking. Hit it again', false, 1.3); break;
       case 'launch': audio.gear(false); break;
@@ -247,12 +295,14 @@ function handleEvents() {
       case 'police': hud.say(race.need.place ? 'Police! Don’t let them stop you' : 'Here they come', false, 2.6); audio.deny(); break;
       case 'busted': stopShot(); audio.siren(0); hud.shout('Busted'); input.enabled = false; finishing = 2.6; audio.lose(); audio.playMusic(null); break;
       case 'flip': audio.hit(18); view.bits(e.car, 9); view.kick(0.5); buzz(12); hud.say(e.blast ? 'Police caught in the blast' : `${e.car.name} rolled over. Boost +25%`, false, 2.4); if (save.settings.slowmo && !calm.matches && screen === 'race' && !shot && race.time - lastShot > 8) { shot = { t: 0 }; lastShot = race.time; view.tipShot(e.car, e.dir); $('#hud').classList.add('cine'); } break;
-      case 'finish': stopShot(); audio.siren(0); hud.shout('Finish'); input.enabled = false; finishing = 2.8; race.results().won ? audio.win() : audio.lose(); audio.playMusic(null); break;
+      case 'finish': stopShot(); slowed = 0; if (race.results().won) { linger(0.9); if (!lesson && !setup.quick) hud.toast({ kick: 'Mission completed', title: setup.challenge?.title || LEVELS[setup.level].title, pay: describeNeed(race.need, race.opts.police), kind: 'star' }); } audio.siren(0); hud.shout('Finish'); input.enabled = false; finishing = 2.8; race.results().won ? audio.win() : audio.lose(); audio.playMusic(null); break;
     }
   }
   E.length = 0;
 }
 const buzz = (f) => { if (input.isTouch && f > 5) try { navigator.vibrate?.(Math.min(60, f * 4)); } catch { /* not allowed */ } };
+
+const repeatGoal = (g) => { const key = setup.level != null ? `s${setup.level}` : setup.challenge ? `c${setup.challenge.id}` : null; return !!(key && ((save.goals[key] || 0) >> race.run.goals.indexOf(g)) & 1); };
 
 function endLesson() {
   learned();
@@ -279,6 +329,8 @@ function finishRace() {
     const owned = save.cars.includes(s.playerCar), base = [0, 300, 200, 140, 90, 60, 40][r.place];
     pay = owned && !r.busted ? Math.round((base * DIFFICULTY[save.quick.difficulty].pay * s.laps) / 2 / 10) * 10 : 0;
     note = r.busted ? 'caught, so no prize money' : owned ? 'prize money' : 'no prize money in a loan car';
+  } else if (s.challenge) {
+    const c = s.challenge, first = !save.done.includes(c.id); if (r.won) { pay = first ? c.reward : Math.round((c.reward * 0.35) / 10) * 10; note = first ? 'first win' : 'repeat win'; if (first) save.done.push(c.id); } else { pay = 40; note = 'for trying'; }
   } else {
     const L = LEVELS[s.level], first = s.level === save.level;
     if (r.won) {
@@ -288,14 +340,14 @@ function finishRace() {
       if (first) save.level++;
     } else { pay = Math.max(40, 140 - r.place * 20); note = 'for finishing'; if (r.busted) { pay = 40; note = 'for trying'; } }
   }
-  if (r.smashed && !r.busted && !(s.quick && !save.cars.includes(s.playerCar))) pay += r.smashPay; else r.smashPay = 0;
-  save.money += pay;
+  if (r.smashed && !r.busted && !(s.quick && !save.cars.includes(s.playerCar))) pay += r.smashPay; else r.smashPay = 0; pay += r.busted ? (r.coinPay = 0) : r.coinPay;
+  save.money += pay; race.settled = true; const gain = settle(save, race, s, r.won); if (r.won && s.challenge && gain) { const first = note === 'first win', x = first ? s.challenge.xp : Math.round(s.challenge.xp * 0.3); save.xp += x; gain.xp += x; gain.rank = rankOf(save.xp); }
   if (save.learned && --save.learned.races <= 0) save.learned = null;
   persist();
-  if (pay) audio.coin();
+  if (pay || gain.cash) audio.coin(); if (gain.news.length) setTimeout(() => audio.milestone(), 700);
   hud.hide(); audio.stopEngine();
   screen = 'results'; audio.playMusic(r.won ? 'victory' : 'defeat');
-  ui.innerHTML = screens.results({ r, pay, level: s.level, note, quote, finale });
+  ui.innerHTML = screens.results({ r, pay, gain, challenge: s.challenge, level: s.level, note, quote, finale });
   ui.querySelector('.btn.main')?.focus({ preventScroll: true });
 }
 
@@ -308,6 +360,9 @@ const ACTS = {
   'scene-next': () => cut?.next(),
   'scene-skip': () => sceneOver(),
   'start-story': () => startRace(storySetup(data.level), save.settings.scenes),
+  challenge: (d) => show('challenge', { id: d.id }),
+  'start-challenge': () => startRace(challengeSetup(data.id)),
+  tune: (d) => { const id = data.view, t = (save.tune[id] ||= {}), step = STEPS_UP[t[d.k] || 0]; if (!step || !save.cars.includes(id) || save.money < step.price || rankOf(save.xp).level < step.level) return audio.deny(); save.money -= step.price; t[d.k] = (t[d.k] || 0) + 1; persist(); audio.unlockCar(); studio.drop = 0.35; refresh(); },
   'start-quick': () => startRace(quickSetup()),
   lesson: () => startRace(lessonSetup()),
   'skip-lesson': (d) => { learned(); go(d.to); },
@@ -319,7 +374,7 @@ const ACTS = {
   'select-car': () => { save.car = save.quick.car = data.view; persist(); refresh(); },
   buy: () => {
     const c = carById(data.view);
-    if (save.cars.includes(c.id) || save.money < c.price) return;
+    if (c.stars || save.cars.includes(c.id) || save.money < c.price) return;
     save.money -= c.price; save.cars.push(c.id); save.car = save.quick.car = c.id; persist();
     audio.unlockCar(); studio.drop = 1; refresh();
   },
@@ -344,7 +399,7 @@ const ACTS = {
   'reset-yes': () => { resetProgress(); refresh({}); },
   pause: () => setPaused(true),
   resume: () => { goFullscreen(); setPaused(false); checkOrientation(); },
-  restart: () => { closeOverlay(); audio.mute(false); startRace(setup.quick || setup.lesson ? setup : storySetup(setup.level)); },
+  restart: () => { closeOverlay(); audio.mute(false); startRace(setup.quick || setup.lesson || setup.challenge ? setup : storySetup(setup.level)); },
   quit: () => { if (lesson) learned(); audio.mute(false); go('menu'); },
   upright: () => { upright = true; checkOrientation(); },
   install: () => askInstall(),
@@ -451,7 +506,7 @@ function watchSpeed(ms) {
 
 let last = performance.now();
 function frame(now) {
-  requestAnimationFrame(frame); hidePointer(now);
+  requestAnimationFrame(frame); hidePointer(now); padMenus(now);
   if (!race && built === 'low' && now - last < 30) return; // menus need no more than 30 pictures a second
   if (resized) resize();
   const ms = now - last; last = now;
@@ -465,8 +520,8 @@ function tick(dt, ms = 16, show = true) {
     if (!paused) {
       dt = pace(dt); const controls = screen === 'taught' || shot ? autopilot(race.player, race.track, shot ? 0.9 : 0.5) : dbg?.bot ? autopilot(race.player, race.track, dbg.bot) : input.read(save.settings);
       const n = Math.ceil(dt / 0.0125);
-      for (let i = 0; i < n; i++) race.step(dt / n, controls);
-      handleEvents();
+      for (let i = 0; i < n; i++) { race.step(dt / n, controls); controls.fire = controls.swap = false; }
+      milestones(dt); handleEvents();
       view.update(dt);
       const gears = box.update(race.player, dt); audio.engine(race.player, gears);
       if (lesson && screen === 'race') {
@@ -475,7 +530,7 @@ function tick(dt, ms = 16, show = true) {
         if (lesson.finished) endLesson();
       }
       if (race.police?.on && race.state === 'racing') audio.siren(Math.max(0.12, 1 - race.police.gap / 160));
-      if (screen === 'race') { hud.steer(input); hud.update(race, gears); watchSpeed(ms); }
+      if (screen === 'race') { hud.steer(input); hud.update(race, gears, view.guide.now); watchSpeed(ms); }
       if (finishing > 0 && !resultsShown && (finishing -= dt) <= 0) wrapUp();
     }
     if (show) draw(view.scene, view.camera, view.frameInfo());
@@ -509,7 +564,7 @@ async function boot() {
   install.onchange = () => { if (screen === 'app') refresh(); };
   startOffline();
   if (import.meta.env.DEV) {
-    dbg = window.__msr = { bot: 0, audio, tick, save, input, renderer, get studio() { return studio; }, get race() { return race; }, get view() { return view; }, get screen() { return screen; }, get scale() { return scale; }, get level() { return level(); }, get post() { return post; }, THREE, startRace, storySetup, quickSetup, lessonSetup, rollScene, scenes, get cut() { return cut; }, get lesson() { return lesson; } };
+    dbg = window.__msr = { bot: 0, audio, tick, save, input, renderer, get studio() { return studio; }, get race() { return race; }, get view() { return view; }, get screen() { return screen; }, get scale() { return scale; }, get level() { return level(); }, get post() { return post; }, THREE, startRace, storySetup, quickSetup, lessonSetup, challengeSetup, hud, get data() { return data; }, show,  rollScene, scenes, get cut() { return cut; }, get lesson() { return lesson; } };
   }
   requestAnimationFrame(frame);
 }

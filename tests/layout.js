@@ -60,9 +60,10 @@ export async function audit(sizes = SIZES) {
   await check('menu');
   g.save.taught = false; await hit('[data-act=go][data-to=story]'); await check('welcome'); await hit(back); g.save.taught = true;
   await hit('[data-act=go][data-to=app]'); for (const k of ['iphone', 'computer']) { await hit(`[data-id=${k}]`); await check('app ' + k); } await hit(back);
-  for (const p of ['story', 'garage', 'settings', 'quick']) {
+  for (const p of ['story', 'challenges', 'career', 'garage', 'settings', 'quick']) {
     await hit(`[data-act=go][data-to=${p}]`); await check(p);
     if (p === 'story') { const at = g.save.level; g.save.level = 3; await hit(back); await hit('[data-act=go][data-to=story]'); await check('story, part way'); await hit('[data-act=again]'); await check('story, start again?'); await hit('[data-act=again-no]'); g.save.level = at; await hit('[data-act=level]'); await check('brief'); win.dispatchEvent(new win.KeyboardEvent('keydown', { code: 'Escape' })); await w(60); /* the briefing has no back button */ }
+    if (p === 'challenges') { await hit('[data-act=challenge]'); await check('challenge'); await hit(back); }
     if (p === 'quick') { await hit('[data-to=tracks]'); await check('tracks'); await hit(back); }
     await hit(back);
   }

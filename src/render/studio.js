@@ -52,7 +52,7 @@ export class Studio {
   async setCar(spec) {
     if (this.spec === spec) return;
     this.spec = spec;
-    const scene = await vehicle(spec.id);
+    const scene = await vehicle(spec.body || spec.id);
     if (this.spec !== spec) return; // someone picked another car while this one loaded
     this.car?.dispose(); this.mirror?.dispose();
     const o = { stripe: null, studio: true };

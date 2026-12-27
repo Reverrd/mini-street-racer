@@ -4,6 +4,8 @@ import { CARS, carById, carStats } from '../data/cars.js';
 import { TRACKS, trackById } from '../data/tracks.js';
 import { LEVELS, NIGHTS, PEOPLE, HEROES, DIFFICULTY, describeNeed } from '../data/story.js';
 import { before } from '../data/scenes.js';
+import { STORY_GOALS, WORDS, CHALLENGES, BADGES, UPGRADES, STEPS_UP, rankOf, tuned } from '../data/goals.js';
+import { starsOf } from '../game/career.js';
 import { install, HOWTO, DEVICES, DOWNLOADS } from '../core/install.js';
 import { offline } from '../core/offline.js';
 import { formatTime } from '../game/race.js';
@@ -13,6 +15,13 @@ const money = (n) => `${ICON.coin}<b>${n.toLocaleString('en')}</b>`;
 const wallet = () => `<div class="wallet" aria-label="${save.money} credits">${money(save.money)}</div>`;
 const head = (title) => `<header class="bar"><button class="back" data-act="back" aria-label="Back">${ICON.back}</button><h1>${title}</h1>${wallet()}</header>`;
 const seg = (name, opts, val) => `<div class="seg" role="group">${opts.map(([v, t]) => `<button data-act="set" data-k="${name}" data-v="${v}" aria-pressed="${String(v) === String(val)}">${t}</button>`).join('')}</div>`;
+
+// ---- objectives, stars and driver level ----
+const mph = () => save.settings.units === 'mph', saying = (g) => WORDS[g.kind].say(g.n, mph());
+const pips = (n, of = 3) => `<span class="pips" aria-label="${n} of ${of}">${Array.from({ length: of }, (_, i) => `<i class="${i < n ? 'on' : ''}">${ICON.star}</i>`).join('')}</span>`;
+const bits = (mask) => [0, 1, 2].filter((i) => (mask >> i) & 1).length;
+const goalList = (goals, mask = 0) => `<ul class="extras"><li class="head">Objectives</li>${goals.map((g, i) => { const old = (mask >> i) & 1; return `<li class="${old ? 'ok' : ''}"><i>${old ? ICON.tick : ''}</i><span>${saying(g)}</span><b>${old ? 'Done' : `+${g.cash}`}</b></li>`; }).join('')}</ul>`;
+const rankBar = (r = rankOf(save.xp)) => `<div class="rank"><b>${r.level}</b><div><span>${r.name}</span><i><u style="transform:scaleX(${r.share.toFixed(3)})"></u></i><small>${r.to ? `${(r.to - save.xp).toLocaleString('en')} XP to the next level` : 'Top level'}</small></div></div>`;
 
 // Steering choice for the device in hand: shown in Settings and on the pause sheet
 const isTouch = () => document.documentElement.classList.contains('touch');
@@ -31,9 +40,10 @@ export const menu = () => {
     <nav>
       <button class="big" data-act="go" data-to="story"><b>Story mode</b><small>${done ? 'Every race won' : `Race ${save.level + 1} of ${LEVELS.length}, ${next.title}`}</small></button>
       <button class="big" data-act="go" data-to="quick"><b>Quick play</b></button>
+      <button class="big" data-act="go" data-to="challenges"><b>Challenges</b></button>
       <button class="big" data-act="go" data-to="garage"><b>Garage</b></button>
       <button class="big" data-act="go" data-to="settings"><b>Settings</b></button>
-      <div class="extra"><button class="big" data-act="lesson"><b>How to play</b></button>${install.installed ? '' : '<button class="big" data-act="go" data-to="app"><b>Get the app</b></button>'}</div>
+      <div class="extra"><button class="big" data-act="go" data-to="career"><b>Level ${rankOf(save.xp).level}</b></button><button class="big" data-act="lesson"><b>How to play</b></button>${install.installed ? '' : '<button class="big" data-act="go" data-to="app"><b>Get the app</b></button>'}</div>
     </nav>
   </section>`;
 };
@@ -47,7 +57,7 @@ export const story = ({ again } = {}) => `<section class="page">${head('Story mo
     return `${first ? `<li class="chapter"><h2>${NIGHTS[L.night]}</h2></li>` : ''}<li><button class="stop ${done ? 'done' : ''} ${i === save.level ? 'next' : ''}" data-act="level" data-i="${i}" ${locked ? 'disabled' : ''}>
       ${trackCard(t)}
       <span class="clock">${L.clock}</span>
-      <span class="info"><b>${L.title}</b><span>${L.police ? '<i class="blue"></i>' : ''}${t.name}</span><span class="need">${locked ? `Clear race ${i} to unlock` : describeNeed(L.need, L.police)}</span></span>
+      <span class="info"><b>${L.title}</b><span>${L.police ? '<i class="blue"></i>' : ''}${t.name}</span><span class="need">${locked ? `Clear race ${i} to unlock` : describeNeed(L.need, L.police)}</span>${locked ? '' : pips(bits(save.goals[`s${i}`] || 0))}</span>
       <span class="tag">${locked ? ICON.lock : done ? ICON.tick : money(L.reward)}</span>
     </button></li>`;
   }).join('')}</ol></section>`;
@@ -58,10 +68,25 @@ export const brief = ({ level }) => {
   return `<section class="page ahead">${head(L.title)}
     <div class="card">${trackCard(t)}<span class="clock">${L.clock}</span></div>
     <div class="plan"><p class="where">${NIGHTS[L.night]}<b>${t.name}</b></p><p class="goal">${describeNeed(L.need, L.police)}</p>
+      ${goalList(STORY_GOALS[level], save.goals[`s${level}`])}
       <ul class="faces">${[PEOPLE[save.hero || HEROES[0]], ...cast].map((p) => `<li>${portrait(p, 96)}<b>${p.name}</b></li>`).join('')}</ul>
       <button class="btn main" data-act="start-story">${L.need.place ? 'Start race' : 'Start driving'}</button></div>
   </section>`;
 };
+
+// One-off jobs, opened by driver level
+export const challenges = () => { const lv = rankOf(save.xp).level; return `<section class="page">${head('Challenges')}
+  <ol class="night jobs">${CHALLENGES.map((c) => { const t = trackById(c.track, c.flip), locked = c.level > lv, done = save.done.includes(c.id);
+    return `<li><button class="stop ${done ? 'done' : ''}" data-act="challenge" data-id="${c.id}" ${locked ? 'disabled' : ''}>${trackCard(t)}<span class="info"><b>${c.title}</b><span>${c.police ? '<i class="blue"></i>' : ''}${t.name}</span><span class="need">${locked ? `Opens at driver level ${c.level}` : describeNeed(c.need, c.police)}</span>${locked ? '' : pips(bits(save.goals[`c${c.id}`] || 0))}</span><span class="tag">${locked ? ICON.lock : done ? ICON.tick : money(c.reward)}</span></button></li>`; }).join('')}</ol></section>`; };
+export const challenge = ({ id }) => { const c = CHALLENGES.find((x) => x.id === id), t = trackById(c.track, c.flip), p = PEOPLE[c.who], own = CARS.find((k) => k.id === save.car);
+  return `<section class="page ahead">${head(c.title)}<div class="card">${trackCard(t)}</div>
+    <div class="plan"><p class="where">Challenge<b>${t.name}</b></p><p class="goal">${describeNeed(c.need, c.police)}</p>${goalList(c.goals, save.goals[`c${id}`])}
+      <div class="quote">${portrait(p, 52)}<p>${c.text}</p></div><p class="hint">${c.laps} ${c.laps > 1 ? 'laps' : 'lap'} in your ${own.name}. ${save.done.includes(id) ? 'Already won, so it pays a third.' : `Pays ${c.reward.toLocaleString('en')} credits.`}</p><button class="btn main" data-act="start-challenge">Start</button></div></section>`; };
+
+// Driver level and badges
+export const career = () => { const s = starsOf(save), next = CARS.filter((c) => c.stars && !save.cars.includes(c.id)).sort((a, b) => a.stars - b.stars)[0], full = BADGES.length * 3;
+  return `<section class="page">${head('Your career')}<div class="get career"><div class="top">${rankBar()}<p><b>${s} of ${full} stars</b>${next ? `${next.name} is yours at ${next.stars}` : 'Both prize cars won'}</p></div>
+    <ul class="badges">${BADGES.map((b) => { const have = save.badges[b.id] || 0, at = b.at[Math.min(2, have)], v = save.career[b.id] || 0; return `<li class="${have ? 'on' : ''}">${pips(have)}<b>${b.name}</b><span>${b.text(at, mph())}</span><i><u style="transform:scaleX(${Math.min(1, v / at).toFixed(3)})"></u></i></li>`; }).join('')}</ul></div></section>`; };
 
 // Asked once, before the first story race. Settings can change it.
 export const who = () => `<section class="page">${head('Who are you?')}
@@ -91,14 +116,16 @@ export const tracks = () => `<section class="page">${head('Choose a track')}
 // Shared by the garage (buy and select) and Quick Play's car picker.
 export const garage = ({ view, picking }) => {
   const c = carById(view), own = save.cars.includes(c.id), sel = (picking ? save.quick.car : save.car) === c.id;
-  let action;
+  let action; const t = save.tune[c.id] || {}, lv = rankOf(save.xp).level;
   if (picking) action = `<button class="btn main" data-act="pick-car">${own ? 'Race this car' : 'Borrow this car'}</button>`;
   else if (own) action = `<button class="btn main" data-act="select-car" ${sel ? 'disabled' : ''}>${sel ? 'Selected' : 'Select car'}</button>`;
+  else if (c.stars) action = `<button class="btn main" data-act="go" data-to="career">${ICON.star}See your stars</button><p class="hint">A prize car. Win ${c.stars - starsOf(save)} more badge stars and it’s yours.</p>`;
   else if (save.money >= c.price) action = `<button class="btn main" data-act="buy">Unlock for ${money(c.price)}</button>`;
   else action = `<button class="btn main" data-act="deny" aria-disabled="true">${money(c.price)}</button><p class="hint">Win ${(c.price - save.money).toLocaleString('en')} more to unlock.</p>`;
   return `<section class="page garage">${head(picking ? 'Choose a car' : 'Garage')}
     <div class="spec"><h2>${c.name}</h2><p class="kind">${c.kind}</p><p class="blurb">${c.blurb}</p>
-      <dl>${carStats(c).map(([n, v]) => `<div><dt>${n}</dt><dd><i style="transform:scaleX(${v.toFixed(2)})"></i></dd></div>`).join('')}</dl>
+      <dl>${carStats(tuned(c, save.tune[c.id])).map(([n, v]) => `<div><dt>${n}</dt><dd><i style="transform:scaleX(${v.toFixed(2)})"></i></dd></div>`).join('')}</dl>
+      ${own && !picking ? `<div class="tune" role="group" aria-label="Upgrades">${Object.entries(UPGRADES).map(([k, u]) => { const n = t[k] || 0, s = STEPS_UP[n], low = s && lv < s.level, can = s && !low && save.money >= s.price; return `<button data-act="${can ? 'tune' : 'deny'}" data-k="${k}" title="${u.text}" ${can ? '' : 'aria-disabled="true"'}><b>${u.name}</b><span class="steps">${[0, 1, 2].map((i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}</span><small>${!s ? 'Full' : low ? `Level ${s.level}` : money(s.price)}</small></button>`; }).join('')}</div>` : ''}
       <div class="act">${action}</div></div>
     <div class="cars" role="group" aria-label="Cars">${CARS.map((k) => `<button data-act="view-car" data-id="${k.id}" aria-pressed="${k.id === c.id}"><i class="chip" style="background:${k.color}"></i><b>${k.name}</b>${save.cars.includes(k.id) ? '' : ICON.lock}</button>`).join('')}</div>
   </section>`;
@@ -126,24 +153,25 @@ export const taught = () => `<section class="over"><div class="sheet"><h1>You’
 export const pause = (lesson, note) => `<section class="over"><div class="sheet"><h1>Paused</h1>
   <button class="btn main wide" data-act="resume">Resume</button><button class="btn wide" data-act="restart">Restart ${lesson ? 'lesson' : 'race'}</button><button class="btn wide" data-act="quit">${lesson ? 'Leave lesson' : 'Quit to menu'}</button>
   ${steering(note)}${isTouch() ? '' : fullRow()}
-  <p class="keys">Arrows or WASD to drive, Down or S to brake, Space to boost, C to change camera, Esc or P to pause, R to get back on track</p></div></section>`;
+  <p class="keys">Arrows or WASD to drive, Down or S to brake, Space to boost, F to fire the pulse, Q for the next target, C to change camera, Esc or P to pause, R to get back on track. A gamepad works too.</p></div></section>`;
 
 export const rotate = () => `<section class="over rotate"><div>${ICON.phone}<h1>Turn your phone sideways</h1><p>Racing needs the wide view.</p><button class="btn quiet" data-act="upright">Play upright anyway</button></div></section>`;
 
 const NTH = ['', '1st', '2nd', '3rd', '4th', '5th', '6th'];
-export const results = ({ r, pay, level, note, quote, finale }) => {
-  const st = level != null, person = quote && PEOPLE[quote[0]];
+export const results = ({ r, pay, gain, challenge, level, note, quote, finale }) => {
+  const st = level != null, job = !!challenge, person = quote && PEOPLE[quote[0]];
   return `<section class="results ${r.won ? 'won' : 'lost'}">
-    <div class="verdict"><h1>${r.busted ? 'Busted' : r.chase ? (r.won ? 'Away' : 'Not yet') : NTH[r.place]}</h1><p class="sum">${st ? (r.won ? (finale ? 'The road is yours.' : r.chase ? 'They lost you.' : 'You’re through to the next race.') : r.busted ? 'The police boxed you in. Keep your speed up.' : 'Not enough to move on.') : r.busted ? 'No prize money tonight.' : r.place === 1 ? 'Clean win.' : 'Across the line.'}</p>
-      ${st ? `<ul class="checks">${r.checks.map(([t, ok]) => `<li class="${ok ? 'ok' : 'no'}">${ok ? ICON.tick : ICON.cross}${t}</li>`).join('')}</ul>` : ''}
+    <div class="verdict"><h1>${r.busted ? 'Busted' : r.solo || (job && !r.chase) ? (r.won ? 'Done' : 'Not yet') : r.chase ? (r.won ? 'Away' : 'Not yet') : NTH[r.place]}</h1><p class="sum">${st ? (r.won ? (finale ? 'The road is yours.' : r.chase ? 'They lost you.' : 'You’re through to the next race.') : r.busted ? 'The police boxed you in. Keep your speed up.' : 'Not enough to move on.') : job ? (r.won ? 'Challenge won.' : r.busted ? 'The police boxed you in.' : 'So close. Go again.') : r.busted ? 'No prize money tonight.' : r.place === 1 ? 'Clean win.' : 'Across the line.'}</p>
+      ${st || job ? `<ul class="checks">${r.checks.map(([t, ok]) => `<li class="${ok ? 'ok' : 'no'}">${ok ? ICON.tick : ICON.cross}${t}</li>`).join('')}</ul>` : ''}
       <p class="pay">${money(pay)}<span>${note}</span></p>
+      ${gain ? `${rankBar(gain.rank)}${gain.news.map((n) => `<p class="news">${ICON.star}<span>${n.type === 'badge' ? `<b>${n.name}</b> ${['', 'One star', 'Two stars', 'Three stars'][n.star]}, +${n.cash} credits` : n.type === 'car' ? `<b>${n.name}</b> is waiting in your garage` : `<b>Driver level ${n.level}</b> ${n.name}`}</span></p>`).join('')}` : ''}
       ${person && r.won ? `<div class="quote">${portrait(person, 52)}<p>${quote[1]}</p></div>` : ''}
     </div>
-    <div class="board"><table><tbody>${r.rows.map((x, i) => `<tr class="${x.isPlayer ? 'me' : ''}"><td>${i + 1}</td><td><i class="chip" style="background:${x.paint}"></i>${x.name}</td><td class="c-car">${x.car}</td><td>${formatTime(x.time)}</td></tr>`).join('')}</tbody></table>
-      <p class="laps">Best lap ${formatTime(r.bestLap)}${r.smashed ? `<span>Smashed ${r.smashed.toLocaleString('en')}${r.smashPay ? `, +${r.smashPay} credits` : ''}</span>` : ''}<span>Drift ${r.driftScore.toLocaleString('en')}</span></p>
+    <div class="board">${gain?.goals.length ? `<ul class="extras">${gain.goals.map((g) => `<li class="${g.done ? 'ok' : 'no'}"><i>${g.done ? ICON.tick : ICON.cross}</i><span>${saying(g)}</span><b>${g.done ? `+${g.paid}` : ''}</b></li>`).join('')}</ul>` : ''}<table><tbody>${r.rows.map((x, i) => `<tr class="${x.isPlayer ? 'me' : ''}"><td>${i + 1}</td><td><i class="chip" style="background:${x.paint}"></i>${x.name}</td><td class="c-car">${x.car}</td><td>${formatTime(x.time)}</td></tr>`).join('')}</tbody></table>
+      <p class="laps">Best lap ${formatTime(r.bestLap)}${r.smashed ? `<span>Smashed ${r.smashed.toLocaleString('en')}${r.smashPay ? `, +${r.smashPay} credits` : ''}</span>` : ''}${r.coins ? `<span>${r.coins} coins, +${r.coinPay} credits</span>` : ''}<span>Drift ${r.driftScore.toLocaleString('en')}</span></p>
       <div class="acts">
-        ${st && r.won ? `<button class="btn main" data-act="${finale ? 'ending' : 'next-level'}">${finale ? 'See the ending' : 'Next race'}</button><button class="btn" data-act="restart">Race again</button>` : `<button class="btn main" data-act="restart">${st ? 'Try again' : 'Race again'}</button>`}
-        <button class="btn" data-act="go" data-to="${st ? 'garage' : 'quick'}">${st ? 'Garage' : 'Change setup'}</button>
+        ${st && r.won ? `<button class="btn main" data-act="${finale ? 'ending' : 'next-level'}">${finale ? 'See the ending' : 'Next race'}</button><button class="btn" data-act="restart">Race again</button>` : `<button class="btn main" data-act="restart">${st || (job && !r.won) ? 'Try again' : 'Race again'}</button>`}
+        <button class="btn" data-act="go" data-to="${st ? 'garage' : job ? 'challenges' : 'quick'}">${st ? 'Garage' : job ? 'Challenges' : 'Change setup'}</button>
         <button class="btn" data-act="go" data-to="menu">Menu</button>
       </div></div></section>`;
 };

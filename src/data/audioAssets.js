@@ -54,6 +54,14 @@ export const AUDIO_ASSETS = {
     denied:     { file: 'effects/denied.mp3',          bus: 'effects', volume: 0.7,  loop: false, max: 2, gap: 0.1 },
     lap:        { file: 'effects/lap.mp3',             bus: 'effects', volume: 0.8,  loop: false },
     driftBonus: { file: 'effects/drift-bonus.mp3',     bus: 'effects', volume: 0.7,  loop: false },
+    pulseFire:  { file: 'effects/pulse-fire.wav',      bus: 'effects', volume: 0.6,  loop: false, max: 3, gap: 0.1 },   // the pulse leaving the car
+    pulseHit:   { file: 'effects/pulse-hit.wav',       bus: 'effects', volume: 0.7,  loop: false, max: 3, gap: 0.05 },  // and landing
+    lock:       { file: 'effects/lock.wav',            bus: 'effects', volume: 0.22, loop: false, max: 1, gap: 0.35 },  // a new target
+    coinPick:   { file: 'effects/coin-pick.wav',       bus: 'effects', volume: 0.4,  loop: false, max: 5, gap: 0.04 },  // a coin on the road
+    powerUp:    { file: 'effects/power-up.wav',        bus: 'effects', volume: 0.65, loop: false, max: 2, gap: 0.1 },
+    checkpoint: { file: 'effects/checkpoint.wav',      bus: 'effects', volume: 0.55, loop: false, max: 1, gap: 0.3 },
+    objective:  { file: 'effects/objective.wav',       bus: 'effects', volume: 0.7,  loop: false, max: 2, gap: 0.2 },   // done, or lower for a new one
+    milestone:  { file: 'effects/milestone.wav',       bus: 'effects', volume: 0.75, loop: false, max: 1, gap: 0.5 },
     coin:       { file: 'effects/coin.mp3',            bus: 'effects', volume: 0.7,  loop: false },
     unlockCar:  { file: 'effects/unlock.mp3',          bus: 'effects', volume: 0.8,  loop: false, max: 1 },
     victory:    { file: 'effects/victory.mp3',         bus: 'effects', volume: 0.8,  loop: false, max: 1 },
@@ -78,6 +86,6 @@ export const AUDIO_ASSETS = {
 
   // Engine character for each type of car: below 1 is deeper, above 1 is higher.
   enginePitch: {
-    'Hot hatch': 1.08, Muscle: 0.84, Lightweight: 1.1, 'Drift coupe': 1, Hypercar: 1.12,
+    'Hot hatch': 1.08, Muscle: 0.84, Lightweight: 1.1, 'Drift coupe': 1, Hypercar: 1.12, 'Works special': 1.16, 'Midnight tune': 1.08,
   },
 };

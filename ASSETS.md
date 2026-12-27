@@ -27,7 +27,7 @@ The full list, by job, is in `src/data/visualAssets.js`.
 
 ## The people
 
-They come from [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox) (MIT licence: keep `LICENSE.txt` beside them). `tools/people.js` shrinks the originals, about 430 MB, to about 4 MB; how to run it is at the top of that file. A portrait can be replaced with any square picture of the same name.
+They come from [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox) (MIT licence: keep `LICENSE.txt` beside them). `tools/people.js` shrinks the originals, about 430 MB, to about 7 MB; how to run it is at the top of that file. The story's cast have 28 face shapes each, close-up skin detail (`-skin.webp`) and share recorded movement for each mood (`acting.bin`). A portrait can be replaced with any square picture of the same name.
 
 ## Replace a car
 

@@ -19,7 +19,7 @@ export class Police {
       if (d < (Math.abs(p.speed) < 3 ? NEAR + 9 : NEAR) && !c.flip && !this.apart(c)) near = true;
       // Left behind, stuck in front, or on the other arm of a split: after a moment another car takes up the chase from behind
       c.away = gap > 130 || gap < -70 || (this.apart(c) && gap < 25 && Math.abs(p.speed) < 8) ? c.away + dt : 0; if (c.away > 4 - 2 * this.heat && !c.flip) this.join(c, 70 + 20 * c.seed);
-      if (c.rest > 0) c.rest -= dt;
+      if (c.rest > 0) c.rest -= dt; if (c.stun > 0) c.stun -= dt;
     }
     const held = near && Math.abs(p.speed) < this.slow && !p.airT;
     this.bust = clamp(this.bust + (held ? dt / (3.6 - 1.2 * this.heat) : -dt * 0.4), 0, 1);
@@ -42,6 +42,7 @@ export class Police {
   plan(c, corner, dt) {
     const p = this.race.player, gap = p.progress - c.progress, v = Math.max(0, p.speed), h = this.heat, ahead = c.lead ? 9 : 0; c.pushing = false; // ahead: where it wants to be, in metres past the player
     if (p.finish != null) return [Math.max(0, v - 1), clamp(p.lat - c.mid + (c.seed > 0.5 ? 3 : -3), -6, 6)];
+    if (c.stun > 0) return [v * 0.5, c.seed > 0.5 ? 4 : -4]; // hit by the pulse: the engine cuts out
     if (c.rest > 0) return [Math.min(corner, gap > 35 ? v + 2 : v - 6), c.seed > 0.5 ? 4 : -4];
     const off = gap + ahead; let want = off > 0 ? v + clamp(off * 0.3 - 0.5, 0, 10 + 9 * h) : v - clamp(-off * 0.4, 0, 14);
     want = Math.min(want, c.spec.top * (1.06 + 0.14 * h), corner * (1.12 + 0.12 * h) + 1);

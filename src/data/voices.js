@@ -8,5 +8,5 @@ export function voiceFile(who, text) {
   return `voices/${who === 'vesperFace' ? 'vesper' : who}-${(h >>> 0).toString(16).padStart(8, '0')}.mp3`;
 }
 // Every line in some scenes, as spoken by the chosen driver
-export const linesOf = (scripts, hero) => scripts.flatMap((s) => s.beats.filter(Array.isArray).map(([who, text, how]) => ({ who: who === 'you' ? hero : who, text, how, file: voiceFile(who === 'you' ? hero : who, text) }))).filter((l) => l.file);
+export const linesOf = (scripts, hero) => scripts.flatMap((s) => s.beats.filter(Array.isArray).map(([who, text, how, mood]) => ({ who: who === 'you' ? hero : who, text, how, mood, file: voiceFile(who === 'you' ? hero : who, text) }))).filter((l) => l.file);
 export const allLines = (heroes) => [...new Map(heroes.flatMap((h) => linesOf([...before, ...after, caught], h)).map((l) => [l.file, l])).values()];
